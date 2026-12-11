@@ -1,0 +1,402 @@
+// 全域狀態（Preact signals）＋對核心的所有呼叫。元件只讀 signal、呼叫 actions，不直接碰 ipc。
+import { signal } from '@preact/signals';
+import { IpcError, getIpc } from './ipc';
+import type {
+  Account,
+  AccountStatus,
+  AppState,
+  ArmJobRequest,
+  Campaign,
+  CatalogInfo,
+  Ipc,
+  Job,
+  LoginEvent,
+  LogEntry,
+  Notice,
+  Settings,
+  SourceInfo,
+} from './types';
+import { fmtFileStamp } from './time';
+
+// ── 基本狀態 ─────────────────────────────────────────────
+export const ready = signal(false);
+export const bootError = signal<string | null>(null);
+export const app = signal<AppState | null>(null);
+export const logs = signal<LogEntry[]>([]);
+export const notices = signal<Notice[]>([]);
+export const dismissed = signal<ReadonlySet<string>>(new Set());
+/** 校正後的「現在」（ms）。每秒更新一次，倒數元件讀它 */
+export const nowMs = signal(Date.now());
+export const ipcKind = signal<'tauri' | 'mock'>('mock');
+
+export const DEFAULT_SOURCES: SourceInfo[] = [
+  { id: 'funbox', name: 'Funbox' },
+  { id: 'hunter', name: '陀螺獵人' },
+];
+
+let ipc: Ipc;
+export const LOG_CAP = 2000;
+
+/** 所有看過的活動（含其他來源、自訂），讓排程任務在切換來源後仍能顯示活動名稱 */
+export const campaignIndex = new Map<string, Campaign>();
+
+// ── 登入流程 ─────────────────────────────────────────────
+export interface LoginSession {
+  loginId: string;
+  /** 重新登入時才有 */
+  accountId?: string;
+  accountName?: string;
+  phase: LoginEvent['phase'];
+  message?: string;
+}
+export const login = signal<LoginSession | null>(null);
+
+// ── 對話框 ───────────────────────────────────────────────
+export type DialogState =
+  | null
+  | { kind: 'arm'; campaignKey?: string }
+  | { kind: 'addCampaign' }
+  | { kind: 'settings' }
+  | { kind: 'removeAccount'; accountId: string }
+  | { kind: 'demo' };
+export const dialog = signal<DialogState>(null);
+
+// ── Toast ────────────────────────────────────────────────
+export interface Toast {
+  id: number;
+  tone: 'info' | 'ok' | 'error';
+  text: string;
+}
+export const toasts = signal<Toast[]>([]);
+let toastId = 1;
+export function toast(tone: Toast['tone'], text: string, ms = tone === 'error' ? 9000 : 4500) {
+  const id = toastId++;
+  toasts.value = [...toasts.value.slice(-3), { id, tone, text }];
+  setTimeout(() => dismissToast(id), ms);
+}
+export function dismissToast(id: number) {
+  toasts.value = toasts.value.filter((t) => t.id !== id);
+}
+
+export function errText(e: unknown): string {
+  if (e instanceof IpcError) return e.message;
+  if (e instanceof Error) return e.message;
+  return String(e);
+}
+
+// ── 偏好（localStorage，失敗就用預設）────────────────────────
+function lsGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function lsSet(key: string, v: string) {
+  try {
+    localStorage.setItem(key, v);
+  } catch {
+    /* 無痕／被封鎖時略過 */
+  }
+}
+export type MainTab = 'campaigns' | 'jobs';
+export const prefs = {
+  tab: signal<MainTab>((lsGet('ld.tab') as MainTab) || 'campaigns'),
+  campFilter: signal<string>(lsGet('ld.campFilter') || 'open'),
+  logHeight: signal<number>(Number(lsGet('ld.logH')) || 0),
+  logCat: signal<string>(lsGet('ld.logCat') || 'all'),
+  logLevel: signal<string>(lsGet('ld.logLevel') || 'all'),
+};
+export function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]['value']) {
+  (prefs[k] as { value: unknown }).value = v;
+  const map: Record<string, string> = { tab: 'ld.tab', campFilter: 'ld.campFilter', logHeight: 'ld.logH', logCat: 'ld.logCat', logLevel: 'ld.logLevel' };
+  lsSet(map[k], String(v));
+}
+
+// ── 衍生資料 ─────────────────────────────────────────────
+export const DEFAULT_SETTINGS: Settings = {
+  retryEnabled: true,
+  retryIntervalSec: 3,
+  retryMaxAttempts: 30,
+  expiryWarnMin: 10,
+  reloginLeadMin: 15,
+  notificationsEnabled: true,
+  source: 'funbox',
+};
+export const settingsOf = (): Settings => app.value?.settings ?? DEFAULT_SETTINGS;
+export const clockOffset = (): number => app.value?.clockOffsetMs ?? 0;
+
+export interface LiveAccount extends Account {
+  /** 依校正後時間即時算出的剩餘毫秒；無授權為 null */
+  remainingMs: number | null;
+  live: AccountStatus;
+}
+export function liveAccount(a: Account, now: number, warnMin: number): LiveAccount {
+  if (a.expiresAtMs == null) return { ...a, remainingMs: null, live: 'needs_login' };
+  const rem = a.expiresAtMs - now;
+  const live: AccountStatus = rem <= 0 ? 'needs_login' : rem <= warnMin * 60_000 ? 'expiring' : 'active';
+  return { ...a, remainingMs: Math.max(0, rem), live };
+}
+
+export function campaignTitle(key: string): string {
+  const c = campaignIndex.get(key);
+  if (!c) return `${key.slice(0, 8)}…`;
+  return c.product || c.title || `${key.slice(0, 8)}…`;
+}
+
+// ── 套用狀態 ─────────────────────────────────────────────
+function indexCampaigns(list: Campaign[]) {
+  for (const c of list) campaignIndex.set(c.key, c);
+}
+
+function applyState(s: AppState) {
+  indexCampaigns(s.campaigns);
+  app.value = s;
+  if (s.notices?.length) mergeNotices(s.notices);
+}
+
+function mergeNotices(list: Notice[]) {
+  const have = new Set(notices.value.map((n) => n.id));
+  const add = list.filter((n) => !have.has(n.id));
+  if (add.length) notices.value = [...notices.value, ...add].slice(-20);
+}
+
+export async function reloadState() {
+  try {
+    applyState(await ipc.app_state());
+  } catch (e) {
+    toast('error', `讀取狀態失敗：${errText(e)}`);
+  }
+}
+
+// ── 初始化 ───────────────────────────────────────────────
+let logBuffer: LogEntry[] = [];
+let logRaf = 0;
+function pushLog(e: LogEntry) {
+  logBuffer.push(e);
+  if (!logRaf) {
+    logRaf = requestAnimationFrame(() => {
+      logRaf = 0;
+      const merged = logs.value.concat(logBuffer);
+      logBuffer = [];
+      logs.value = merged.length > LOG_CAP ? merged.slice(merged.length - LOG_CAP) : merged;
+    });
+  }
+}
+
+let tickTimer = 0;
+function startClock() {
+  const step = () => {
+    const x = Date.now() + clockOffset();
+    if (Math.floor(x / 1000) !== Math.floor(nowMs.peek() / 1000)) nowMs.value = x;
+  };
+  step();
+  tickTimer = window.setInterval(step, 200);
+}
+
+export async function init() {
+  try {
+    ipc = await getIpc();
+    ipcKind.value = ipc.kind;
+    const [state, history] = await Promise.all([ipc.app_state(), ipc.get_logs({ limit: LOG_CAP }).catch(() => [] as LogEntry[])]);
+    applyState(state);
+    logs.value = history;
+    nowMs.value = Date.now() + clockOffset();
+
+    await Promise.all([
+      ipc.on('accounts_changed', (p) => {
+        if (Array.isArray(p) && app.value) app.value = { ...app.value, accounts: p };
+        else void reloadState();
+      }),
+      ipc.on('jobs_changed', (p) => {
+        if (Array.isArray(p) && app.value) app.value = { ...app.value, jobs: p };
+        else void reloadState();
+      }),
+      ipc.on('catalog_changed', (p) => {
+        const o = p as { campaigns?: Campaign[] } & CatalogInfo;
+        if (o && Array.isArray(o.campaigns) && app.value) {
+          indexCampaigns(o.campaigns);
+          app.value = {
+            ...app.value,
+            campaigns: o.campaigns,
+            catalog: { lastSyncMs: o.lastSyncMs, syncing: o.syncing, error: o.error ?? null },
+          };
+        } else void reloadState();
+      }),
+      ipc.on('log', (e) => pushLog(e)),
+      ipc.on('login_event', (e) => onLoginEvent(e)),
+      ipc.on('notice', (n) => mergeNotices([n])),
+    ]);
+    startClock();
+    ready.value = true;
+  } catch (e) {
+    bootError.value = errText(e);
+  }
+}
+
+export function disposeClock() {
+  clearInterval(tickTimer);
+}
+
+// ── 登入事件 ─────────────────────────────────────────────
+function onLoginEvent(e: LoginEvent) {
+  const cur = login.value;
+  if (!cur || cur.loginId !== e.loginId) {
+    // 核心自己開的登入（例如通知上按「重新登入」）也要顯示
+    if (e.phase === 'opened') {
+      const acc = e.accountId ? app.value?.accounts.find((a) => a.id === e.accountId) : undefined;
+      login.value = { loginId: e.loginId, accountId: e.accountId, accountName: acc?.displayName, phase: 'opened', message: e.message };
+    }
+    return;
+  }
+  if (e.phase === 'cancelled') {
+    login.value = null;
+    return;
+  }
+  login.value = { ...cur, phase: e.phase, message: e.message ?? cur.message, accountName: e.displayName ?? cur.accountName };
+  if (e.phase === 'ok') {
+    void reloadState();
+    setTimeout(() => {
+      if (login.peek()?.loginId === e.loginId && login.peek()?.phase === 'ok') login.value = null;
+    }, 1600);
+  }
+}
+
+// ── 動作 ─────────────────────────────────────────────────
+export async function addAccount() {
+  if (login.value && (login.value.phase === 'opened' || login.value.phase === 'exchanging')) return;
+  try {
+    const r = await ipc.add_account_start();
+    login.value = { loginId: r.loginId, phase: 'opened' };
+  } catch (e) {
+    toast('error', `無法開啟登入視窗：${errText(e)}`);
+  }
+}
+
+export async function relogin(accountId: string) {
+  if (login.value && (login.value.phase === 'opened' || login.value.phase === 'exchanging')) return;
+  const acc = app.value?.accounts.find((a) => a.id === accountId);
+  try {
+    const r = await ipc.relogin(accountId);
+    login.value = { loginId: r.loginId, accountId, accountName: acc?.displayName, phase: 'opened' };
+  } catch (e) {
+    toast('error', `無法開啟登入視窗：${errText(e)}`);
+  }
+}
+
+export async function cancelLogin() {
+  const cur = login.value;
+  if (!cur) return;
+  if (cur.phase === 'ok' || cur.phase === 'fail' || cur.phase === 'sub_mismatch') {
+    login.value = null;
+    return;
+  }
+  try {
+    await ipc.cancel_login(cur.loginId);
+  } catch {
+    /* 取消失敗也關掉對話框 */
+  }
+  login.value = null;
+}
+
+export async function removeAccount(id: string) {
+  try {
+    await ipc.remove_account(id);
+    await reloadState();
+    toast('ok', '已移除帳號');
+  } catch (e) {
+    toast('error', `移除失敗：${errText(e)}`);
+  }
+}
+
+export async function setSource(id: string) {
+  const s = app.value;
+  if (!s || s.settings.source === id) return;
+  app.value = { ...s, settings: { ...s.settings, source: id } };
+  try {
+    await ipc.set_source(id);
+    await reloadState();
+  } catch (e) {
+    toast('error', `切換來源失敗：${errText(e)}`);
+    await reloadState();
+  }
+}
+
+export async function refreshCatalog() {
+  const s = app.value;
+  if (!s || s.catalog?.syncing) return;
+  app.value = { ...s, catalog: { ...s.catalog, syncing: true } };
+  try {
+    await ipc.refresh_catalog();
+  } catch (e) {
+    toast('error', `同步失敗：${errText(e)}`);
+  }
+  await reloadState();
+}
+
+export async function addCustomCampaign(urlOrKey: string): Promise<Campaign> {
+  const c = await ipc.add_custom_campaign(urlOrKey);
+  campaignIndex.set(c.key, c);
+  await reloadState();
+  return c;
+}
+
+export async function armJob(req: ArmJobRequest): Promise<Job[]> {
+  const created = await ipc.arm_job(req);
+  await reloadState();
+  return created;
+}
+
+export async function cancelJob(id: string) {
+  try {
+    await ipc.cancel_job(id);
+    await reloadState();
+  } catch (e) {
+    toast('error', `取消失敗：${errText(e)}`);
+  }
+}
+
+export async function updateSettings(partial: Partial<Settings>) {
+  const s = app.value;
+  if (!s) return;
+  app.value = { ...s, settings: { ...s.settings, ...partial } };
+  try {
+    const next = await ipc.set_settings(partial);
+    if (next && typeof next === 'object' && app.value) app.value = { ...app.value, settings: { ...app.value.settings, ...next } };
+  } catch (e) {
+    toast('error', `儲存設定失敗：${errText(e)}`);
+    await reloadState();
+  }
+}
+
+export async function exportLogs() {
+  try {
+    const r = await ipc.export_logs();
+    if (r.text != null) {
+      const blob = new Blob([r.text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = r.filename || `linedraw-log-${fmtFileStamp(Date.now())}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      toast('ok', '已匯出記錄（token 與授權碼已遮罩）');
+    } else if (r.path) {
+      toast('ok', `已匯出（已遮罩）：${r.path}`, 9000);
+    } else {
+      toast('info', '核心沒有回傳匯出結果');
+    }
+  } catch (e) {
+    toast('error', `匯出失敗：${errText(e)}`);
+  }
+}
+
+export function dismissNotice(id: string) {
+  const next = new Set(dismissed.value);
+  next.add(id);
+  dismissed.value = next;
+}
+
+export const sourcesOf = (): SourceInfo[] => app.value?.sources?.length ? app.value.sources : DEFAULT_SOURCES;

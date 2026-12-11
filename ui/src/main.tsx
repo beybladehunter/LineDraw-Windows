@@ -1,6 +1,5 @@
 import { render } from 'preact';
-import { getIpc } from './ipc';
+import { App } from './App';
+import './styles.css';
 
-getIpc().then((ipc) => {
-  render(<pre>{ipc.kind}</pre>, document.getElementById('app')!);
-});
+render(<App />, document.getElementById('app')!);
