@@ -35,7 +35,17 @@ impl JsonFile {
         }
     }
 
+    /// 原子寫入（暫存檔＋rename）但不 fsync：任務／紀錄等頻繁更新的資料用，避免在開火時刻被磁碟同步拖慢（實測 fsync 約吃掉 10~20ms）。
     pub fn save<T: Serialize>(&self, value: &T) -> std::io::Result<()> {
+        self.write(value, false)
+    }
+
+    /// 同上並 fsync：帳號（含加密 token）、設定這類不常變的資料用。
+    pub fn save_durable<T: Serialize>(&self, value: &T) -> std::io::Result<()> {
+        self.write(value, true)
+    }
+
+    fn write<T: Serialize>(&self, value: &T, durable: bool) -> std::io::Result<()> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -44,7 +54,9 @@ impl JsonFile {
         {
             let mut f = fs::File::create(&tmp)?;
             f.write_all(&bytes)?;
-            f.sync_all()?;
+            if durable {
+                f.sync_all()?;
+            }
         }
         // Windows 的 rename 在目標存在時會失敗（舊版 Rust），先移除再改名；失敗時舊檔仍在
         match fs::rename(&tmp, &self.path) {

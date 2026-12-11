@@ -524,7 +524,8 @@ impl FakeLine {
                 json(200, serde_json::json!({"lotteryStatus": outcome, "userTicketId": t}))
             }
             Action::Default => {
-                if st.statuses.contains_key(&(user.clone(), key.clone())) {
+                let drawn = st.statuses.get(&(user.clone(), key.clone())).map(|s| s != "PENDING").unwrap_or(false);
+                if drawn {
                     json(409, serde_json::json!({"message":"already drawn"}))
                 } else {
                     let o = camp.default_outcome.clone();

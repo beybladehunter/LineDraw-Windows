@@ -547,12 +547,16 @@ impl Inner {
         self.state.lock().unwrap().accounts.iter().find(|a| a.rec.id == id).map(|a| a.rec.display_name.clone()).unwrap_or_else(|| "（已移除的帳號）".into())
     }
 
+    /// 收到 401：這個 token 不能再用。到期時間改成現在並寫入磁碟，重啟後也不會再把它當成有效授權。
     pub fn mark_forced_login(&self, account_id: &str) {
         {
+            let now = self.now();
             let mut st = self.state.lock().unwrap();
             if let Some(a) = st.accounts.iter_mut().find(|a| a.rec.id == account_id) {
                 a.forced_login = true;
+                a.rec.expires_at_ms = Some(a.rec.expires_at_ms.map(|e| e.min(now)).unwrap_or(now));
             }
+            self.save_accounts(&st);
         }
         self.emit_accounts();
         self.bump_accounts();
@@ -684,7 +688,7 @@ impl Inner {
             let mut st = self.state.lock().unwrap();
             source_changed = st.settings.source != s.source;
             st.settings = s.clone();
-            let _ = self.files.settings.save(&st.settings);
+            let _ = self.files.settings.save_durable(&st.settings);
         }
         if source_changed {
             self.emit_catalog();
@@ -737,7 +741,7 @@ impl Inner {
 
     pub fn save_accounts(&self, st: &State) {
         let recs: Vec<&AccountRecord> = st.accounts.iter().map(|a| &a.rec).collect();
-        let _ = self.files.accounts.save(&recs);
+        let _ = self.files.accounts.save_durable(&recs);
     }
     pub fn save_jobs(&self, st: &State) {
         // 只保留最近 200 筆已結束的任務，避免檔案無限長大

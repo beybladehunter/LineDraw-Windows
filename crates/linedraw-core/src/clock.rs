@@ -58,12 +58,12 @@ impl Clock for VirtualClock {
 
 /// 時鐘差超過這個值要在 UI 顯示警示（規格 §4）
 pub const CLOCK_SKEW_WARN_MS: i64 = 2000;
-const MAX_SAMPLES: usize = 5;
+const MAX_SAMPLES: usize = 20;
 
 pub struct ClockSync {
     clock: Arc<dyn Clock>,
     offset_ms: AtomicI64,
-    samples: Mutex<VecDeque<i64>>,
+    samples: Mutex<VecDeque<(i64, i64)>>,
 }
 
 /// `observe` 的結果：偏差狀態是否改變
@@ -106,31 +106,43 @@ impl ClockSync {
         DateTime::parse_from_rfc2822(value.trim()).ok().map(|d| d.timestamp_millis())
     }
 
-    /// 以一次 HTTP 往返估算時鐘差。`Date` 只有秒精度，所以取「伺服器時間 + 500ms」對「請求中點」；
-    /// 保留最近 5 個樣本取中位數，避免單次抖動。
+    /// 以一次 HTTP 往返更新時鐘差估計。
+    ///
+    /// `Date` 只有秒精度：伺服器在請求處理的那一刻（介於送出與收到之間）的真實時間落在 `[D, D+1000)`，
+    /// 所以「伺服器 − 本機」的偏差落在 `[D − 收到時間, D + 1000 − 送出時間)`。保留最近 20 個樣本取交集（不同的秒內相位會把範圍縮小）。
+    /// 範圍包含 0 → 視為本機時鐘與伺服器一致（偏差 0；絕大多數電腦有校時）；否則取範圍中點。
+    /// 交集為空（時鐘在漂移或樣本不一致）→ 只保留最新的樣本。
     pub fn observe(&self, date_header: &str, sent_raw_ms: i64, received_raw_ms: i64) -> Option<SkewUpdate> {
         let server_ms = Self::parse_http_date(date_header)?;
-        let mid = sent_raw_ms + (received_raw_ms - sent_raw_ms) / 2;
-        let sample = server_ms + 500 - mid;
+        let lo = server_ms - received_raw_ms;
+        let hi = server_ms + 1000 - sent_raw_ms;
         let warn_before = self.skew_warning();
         let mut s = self.samples.lock().unwrap();
-        s.push_back(sample);
+        s.push_back((lo, hi));
         while s.len() > MAX_SAMPLES {
             s.pop_front();
         }
-        let mut sorted: Vec<i64> = s.iter().copied().collect();
-        sorted.sort_unstable();
-        let median = sorted[sorted.len() / 2];
-        self.offset_ms.store(median, Ordering::SeqCst);
-        Some(SkewUpdate { offset_ms: median, warn_before, warn_after: median.abs() > CLOCK_SKEW_WARN_MS })
+        let (mut l, mut h) = (i64::MIN, i64::MAX);
+        for (a, b) in s.iter() {
+            l = l.max(*a);
+            h = h.min(*b);
+        }
+        if l >= h {
+            let last = *s.back().unwrap();
+            s.clear();
+            s.push_back(last);
+            l = last.0;
+            h = last.1;
+        }
+        let est = if l <= 0 && 0 < h { 0 } else { l + (h - l) / 2 };
+        self.offset_ms.store(est, Ordering::SeqCst);
+        Some(SkewUpdate { offset_ms: est, warn_before, warn_after: est.abs() > CLOCK_SKEW_WARN_MS })
     }
 
     /// 測試／重設用
     pub fn set_offset_ms(&self, v: i64) {
         self.offset_ms.store(v, Ordering::SeqCst);
-        let mut s = self.samples.lock().unwrap();
-        s.clear();
-        s.push_back(v);
+        self.samples.lock().unwrap().clear();
     }
 
     /// 睡到「校正後時間」`target_ms`。回傳 `false` 表示被取消。

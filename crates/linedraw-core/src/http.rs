@@ -107,7 +107,11 @@ impl HttpClient for ReqwestClient {
             b = b.header(k.as_str(), v.as_str());
         }
         if let Some(body) = req.body {
-            // 空 body 也要送（POST /draw 必須帶 Content-Length: 0，否則 Akamai 回 411）
+            // POST /draw 的 body 是空字串，但必須帶 `Content-Length: 0`，否則 Akamai 回 411。
+            // reqwest／hyper 對「空 body 的 POST」不會自己加這個標頭（e2e 測試實測抓到過），所以明確指定。
+            if body.is_empty() {
+                b = b.header("Content-Length", "0");
+            }
             b = b.body(body);
         }
         let resp = b.send().await.map_err(map_err)?;
