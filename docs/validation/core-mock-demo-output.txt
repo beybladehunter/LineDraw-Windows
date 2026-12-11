@@ -1,0 +1,69 @@
+
+━━ 1. 同步清單（Funbox 來源，本機假站）
+2026-12-12 02:29:04.840 INFO  CATALOG        同步清單完成（funbox）：6 筆，10 ms
+清單 6 筆
+
+━━ 2. 登入兩個帳號（模擬使用者在授權頁完成登入；一個授權只有 25 秒）
+2026-12-12 02:29:04.857 INFO  LOGIN_OK       [測試帳號 Alice] 登入成功，授權有效至 02:29:29（剩 00:24）
+2026-12-12 02:29:04.857 WARN  TOKEN_EXPIRING [測試帳號 Alice] 授權即將到期（剩 00:24）
+                              >>> 橫幅 [TokenExpiring] 「測試帳號 Alice」的授權剩25 秒，請重新登入
+2026-12-12 02:29:05.155 INFO  LOGIN_OK       [測試帳號 Bob] 登入成功，授權有效至 03:29:05（剩 59:59）
+帳號 測試帳號 Alice 狀態 Expiring 剩餘 Some(23) 秒
+帳號 測試帳號 Bob 狀態 Active 剩餘 Some(3599) 秒
+
+━━ 3. 立即抽：兩個帳號，伺服器先回 503×4 再成功（自動重試）
+2026-12-12 02:29:05.461 INFO  ARMED          [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] 已排程（立即抽）。T−5 秒預檢；最多嘗試 30 次（含第一次），間隔 3 秒
+2026-12-12 02:29:05.461 INFO  ARMED          [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] 已排程（立即抽）。T−5 秒預檢；最多嘗試 30 次（含第一次），間隔 3 秒
+2026-12-12 02:29:05.463 INFO  PREFLIGHT      [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] 預檢：確認授權並查詢活動狀態
+2026-12-12 02:29:05.464 INFO  PREFLIGHT      [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] 預檢：確認授權並查詢活動狀態
+2026-12-12 02:29:05.465 INFO  PREFLIGHT      [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] http=200 2ms 活動「【Funbox 板橋大遠百店】UX-07 限定組」為抽選活動，目前狀態 尚未抽
+2026-12-12 02:29:05.466 INFO  FIRE           [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] 開火（預定 02:29:05，距預定時間 +6 ms，與伺服器時鐘差 +0 ms）
+2026-12-12 02:29:05.466 WARN  TOKEN_EXPIRING [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] 授權剩 00:23，即將過期；仍會繼續重試，過期後暫停，重新登入後自動接續
+                              >>> 橫幅 [TokenExpiring] 「測試帳號 Alice」授權即將過期，請重新登入，登入後會自動接續抽選
+2026-12-12 02:29:05.467 INFO  PREFLIGHT      [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] http=200 2ms 活動「【Funbox 板橋大遠百店】UX-07 限定組」為抽選活動，目前狀態 尚未抽
+2026-12-12 02:29:05.468 WARN  ATTEMPT        [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] http=503 1/30 0ms POST /draw 暫時性失敗：HTTP 503（暫時性錯誤）
+2026-12-12 02:29:05.468 INFO  FIRE           [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] 開火（預定 02:29:05，距預定時間 +8 ms，與伺服器時鐘差 +0 ms）
+2026-12-12 02:29:05.469 WARN  RETRY_WAIT     [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] 1/30 0.7 秒後重試（下一次為第 2/30 次）
+2026-12-12 02:29:05.472 WARN  ATTEMPT        [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] http=503 1/30 2ms POST /draw 暫時性失敗：HTTP 503（暫時性錯誤）
+2026-12-12 02:29:05.473 WARN  RETRY_WAIT     [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] 1/30 0.7 秒後重試（下一次為第 2/30 次）
+2026-12-12 02:29:06.170 WARN  ATTEMPT        [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] http=503 2/30 0ms POST /draw 暫時性失敗：HTTP 503（暫時性錯誤）
+2026-12-12 02:29:06.170 WARN  RETRY_WAIT     [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] 2/30 0.7 秒後重試（下一次為第 3/30 次）
+2026-12-12 02:29:06.173 WARN  ATTEMPT        [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] http=503 2/30 0ms POST /draw 暫時性失敗：HTTP 503（暫時性錯誤）
+2026-12-12 02:29:06.173 WARN  RETRY_WAIT     [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] 2/30 0.7 秒後重試（下一次為第 3/30 次）
+2026-12-12 02:29:06.871 INFO  ATTEMPT        [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] http=200 3/30 0ms POST /draw 完成：WON
+2026-12-12 02:29:06.871 INFO  RESULT_WON     [測試帳號 Alice] [【Funbox 板橋大遠百店】UX-07 限定組] 3/30 中籤，票券 TICKET00…
+2026-12-12 02:29:06.873 INFO  ATTEMPT        [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] http=200 3/30 0ms POST /draw 完成：WON
+2026-12-12 02:29:06.875 INFO  RESULT_WON     [測試帳號 Bob] [【Funbox 板橋大遠百店】UX-07 限定組] 3/30 中籤，票券 TICKET00…
+
+━━ 4. 排程：Alice 的授權 25 秒後過期，排在 40 秒後 → waiting_login；Bob 正常
+2026-12-12 02:29:06.878 INFO  ARMED          [測試帳號 Alice] [自訂活動 01MOCK00…] 已排程（指定時間 02:29:46）。T−5 秒預檢；最多嘗試 30 次（含第一次），間隔 3 秒
+2026-12-12 02:29:06.878 INFO  ARMED          [測試帳號 Bob] [自訂活動 01MOCK00…] 已排程（指定時間 02:29:46）。T−5 秒預檢；最多嘗試 30 次（含第一次），間隔 3 秒
+                              >>> 橫幅 [ReloginNeeded] 「測試帳號 Alice」自訂活動 01MOCK00…：此帳號授權會在抽選開始前過期，請現在重新登入
+任務 測試帳號 Alice → WaitingLogin 此帳號授權會在抽選開始前過期，請現在重新登入
+任務 測試帳號 Bob → Waiting 
+（Alice 重新登入，授權 1 小時）
+2026-12-12 02:29:06.879 WARN  TOKEN_EXPIRING [測試帳號 Alice] [自訂活動 01MOCK00…] 距離抽選開始約 1 分鐘，此帳號授權無法撐到開始，請重新登入
+                              >>> 橫幅 [ReloginNeeded] 「測試帳號 Alice」自訂活動 01MOCK00…：請重新登入。此帳號授權會在抽選開始前過期，請現在重新登入
+2026-12-12 02:29:29.831 WARN  TOKEN_EXPIRED  [測試帳號 Alice] 授權已到期，需要重新登入
+                              >>> 橫幅 [TokenExpired] 「測試帳號 Alice」的授權已過期，請重新登入
+2026-12-12 02:29:34.896 INFO  LOGIN_OK       [測試帳號 Alice] 登入成功，授權有效至 03:29:34（剩 59:59）
+2026-12-12 02:29:34.897 INFO  RESUMED        [測試帳號 Alice] [自訂活動 01MOCK00…] 授權已涵蓋開火時間，任務恢復為等待中
+2026-12-12 02:29:41.877 INFO  PREFLIGHT      [測試帳號 Bob] [自訂活動 01MOCK00…] 預檢：確認授權、查詢活動狀態、校正時鐘、暖連線（距開火 5.0 秒）
+2026-12-12 02:29:41.877 INFO  PREFLIGHT      [測試帳號 Alice] [自訂活動 01MOCK00…] 預檢：確認授權、查詢活動狀態、校正時鐘、暖連線（距開火 5.0 秒）
+2026-12-12 02:29:41.879 INFO  PREFLIGHT      [測試帳號 Bob] [自訂活動 01MOCK00…] http=200 0ms 活動「手動新增的示範活動」為抽選活動，目前狀態 尚未抽
+2026-12-12 02:29:41.879 INFO  PREFLIGHT      [測試帳號 Alice] [自訂活動 01MOCK00…] http=200 0ms 活動「手動新增的示範活動」為抽選活動，目前狀態 尚未抽
+2026-12-12 02:29:46.878 INFO  FIRE           [測試帳號 Bob] [自訂活動 01MOCK00…] 開火（預定 02:29:46，距預定時間 +0 ms，與伺服器時鐘差 +0 ms）
+2026-12-12 02:29:46.878 INFO  FIRE           [測試帳號 Alice] [自訂活動 01MOCK00…] 開火（預定 02:29:46，距預定時間 +0 ms，與伺服器時鐘差 +0 ms）
+2026-12-12 02:29:46.879 INFO  ATTEMPT        [測試帳號 Bob] [自訂活動 01MOCK00…] http=200 1/30 0ms POST /draw 完成：WON
+2026-12-12 02:29:46.879 INFO  ATTEMPT        [測試帳號 Alice] [自訂活動 01MOCK00…] http=200 1/30 0ms POST /draw 完成：WON
+2026-12-12 02:29:46.880 INFO  RESULT_WON     [測試帳號 Bob] [自訂活動 01MOCK00…] 1/30 中籤，票券 TICKET00…
+2026-12-12 02:29:46.880 INFO  RESULT_WON     [測試帳號 Alice] [自訂活動 01MOCK00…] 1/30 中籤，票券 TICKET00…
+
+━━ 5. 結果
+Done  Some("WON")  attempt 3/30  中籤，票券 TICKET00…
+Done  Some("WON")  attempt 3/30  中籤，票券 TICKET00…
+Done  Some("WON")  attempt 1/30  中籤，票券 TICKET00…
+Done  Some("WON")  attempt 1/30  中籤，票券 TICKET00…
+
+log 已匯出（41 筆，已遮罩）：/var/folders/ms/ts6ksdr50bg1mtlj7ldp35700000gn/T/linedraw-demo-93990/exports/linedraw-log-20261212-022947.txt
+log 檔：/var/folders/ms/ts6ksdr50bg1mtlj7ldp35700000gn/T/linedraw-demo-93990/logs

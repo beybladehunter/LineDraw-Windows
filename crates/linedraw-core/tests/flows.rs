@@ -77,7 +77,7 @@ async fn b1_b2_expiring_and_expired_reminders_fire_once_each() {
     assert!(a.remaining_sec.unwrap() <= 600);
     assert_eq!(notices_of(&h, NoticeKind::TokenExpiring).len(), 1);
     assert_eq!(h.count_log("TOKEN_EXPIRING"), 1);
-    assert_eq!(toasts_containing(&h, "授權剩約"), 1, "系統通知");
+    assert_eq!(toasts_containing(&h, "的授權剩"), 1, "系統通知");
     tokio::time::sleep(secs(300)).await; // 仍在 expiring，不重複提醒
     assert_eq!(notices_of(&h, NoticeKind::TokenExpiring).len(), 1);
     tokio::time::sleep(secs(300)).await; // 已過期

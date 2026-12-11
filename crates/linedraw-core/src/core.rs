@@ -425,6 +425,10 @@ impl Core {
     pub fn tick(&self) {
         self.inner.tick();
     }
+    /// 還沒結束的任務數（殼端用來決定「關閉視窗＝縮到系統匣」）
+    pub fn active_job_count(&self) -> usize {
+        self.inner.state.lock().unwrap().jobs.iter().filter(|j| !j.rec.job.state.is_terminal()).count()
+    }
     pub fn jobs_snapshot(&self) -> Vec<Job> {
         self.inner.jobs_view()
     }
@@ -617,8 +621,8 @@ impl Inner {
             }
         }
         for (id, name, rem) in todo_warn {
-            let mins = (rem + 59_999) / 60_000;
-            let msg = format!("「{name}」的授權剩約 {mins} 分鐘，請重新登入");
+            let left = if rem < 90_000 { format!("{} 秒", (rem.max(0) + 999) / 1000) } else { format!("約 {} 分鐘", (rem + 59_999) / 60_000) };
+            let msg = format!("「{name}」的授權剩{left}，請重新登入");
             self.log(LogBuilder::warn("TOKEN_EXPIRING", format!("授權即將到期（剩 {}）", fmt_remaining(rem))).account(name));
             self.notice(NoticeKind::TokenExpiring, Some(&id), &msg, true);
         }
@@ -710,18 +714,25 @@ impl Inner {
         let now = self.now();
         let st = self.state.lock().unwrap();
         let ids: HashMap<String, AccountStatus> = accounts.iter().map(|a| (a.id.clone(), a.status)).collect();
-        // 已經重新登入成功（active）的帳號，其「需要登入」類橫幅不再顯示
-        let notices = st
-            .notices
-            .iter()
-            .filter(|n| match (&n.account_id, n.kind) {
+        // 只放「目前仍有效」的提醒（UI 會把它們全部顯示成橫幅直到使用者關閉）：
+        // 帳號層級的提醒在該帳號重新登入後就不再回傳；gave_up 是一次性事件，不回傳；時鐘警告只在偏差仍存在時回傳。
+        let skew = self.sync.skew_warning();
+        let mut notices: Vec<Notice> = Vec::new();
+        for n in st.notices.iter().rev() {
+            let keep = match (&n.account_id, n.kind) {
                 (Some(id), NoticeKind::ReloginNeeded | NoticeKind::TokenExpiring | NoticeKind::TokenExpired) => {
                     matches!(ids.get(id), Some(AccountStatus::NeedsLogin) | Some(AccountStatus::Expiring))
                 }
+                (_, NoticeKind::ClockSkew) => skew,
+                (_, NoticeKind::GaveUp) => false,
                 _ => true,
-            })
-            .cloned()
-            .collect();
+            };
+            // 同一個（種類，帳號）只留最新一則
+            if keep && !notices.iter().any(|x| x.kind == n.kind && x.account_id == n.account_id) {
+                notices.push(n.clone());
+            }
+        }
+        notices.reverse();
         let _ = now;
         AppState {
             accounts,
