@@ -1,0 +1,23 @@
+{
+  "name": "linedraw-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LineDraw Windows 前端（Tauri 2 WebView2）。沒有 Tauri 時自動使用內建 mock，可在一般瀏覽器操作。",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview --port 1420 --strictPort",
+    "screenshots": "node scripts/screenshots.mjs"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.12.0",
+    "@tauri-apps/api": "^2.13.0",
+    "preact": "^10.29.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}
