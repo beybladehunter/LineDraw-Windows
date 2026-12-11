@@ -1,8 +1,7 @@
-import { useState } from 'preact/hooks';
 import { Icon } from '../icons';
 import { FILTERS, matchesQuery, passesFilter, phaseOf, sortCampaigns } from '../campaign';
 import { myStatusLabel } from '../labels';
-import { app, dialog, nowMs, prefs, refreshCatalog, setPref } from '../store';
+import { app, campQuery, dialog, nowMs, prefs, refreshCatalog, setPref } from '../store';
 import { fmtDateTime, fmtHM, fmtLong } from '../time';
 import type { Campaign } from '../types';
 import { Button, Chip } from '../ui';
@@ -38,10 +37,50 @@ function ResultCell({ c }: { c: Campaign }) {
   return <Chip tone={tone}>{myStatusLabel(s)}</Chip>;
 }
 
+export function CampaignControls({ showCount }: { showCount?: boolean }) {
+  const s = app.value!;
+  const now = nowMs.value;
+  const q = campQuery.value;
+  const filter = prefs.campFilter.value;
+  const noAccounts = s.accounts.length === 0;
+  const shown = s.campaigns.filter((c) => passesFilter(c, filter, now) && matchesQuery(c, q)).length;
+  return (
+    <>
+      <div class="search">
+        <Icon name="search" size={14} />
+        <input type="search" placeholder="搜尋店名、商品、城市" aria-label="搜尋活動" value={q} onInput={(e) => (campQuery.value = (e.currentTarget as HTMLInputElement).value)} />
+      </div>
+      <label class="select-wrap">
+        <span class="sr">顯示範圍</span>
+        <select value={filter} onChange={(e) => setPref('campFilter', (e.currentTarget as HTMLSelectElement).value)} aria-label="顯示範圍">
+          {FILTERS.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <Icon name="chevronDown" size={14} />
+      </label>
+      {showCount && (
+        <span class="muted count-note">
+          {shown} / {s.campaigns.length} 筆
+        </span>
+      )}
+      <div class="fill" />
+      <Button size="sm" icon="link" onClick={() => (dialog.value = { kind: 'addCampaign' })}>
+        貼上連結
+      </Button>
+      <Button size="sm" kind="primary" icon="calendar" onClick={() => (dialog.value = { kind: 'arm' })} disabled={noAccounts} title={noAccounts ? '先新增 LINE 帳號' : '選擇活動，立即抽選或排程'}>
+        排程抽選…
+      </Button>
+    </>
+  );
+}
+
 export function CampaignTable() {
   const s = app.value!;
   const now = nowMs.value;
-  const [q, setQ] = useState('');
+  const q = campQuery.value;
   const filter = prefs.campFilter.value;
   const cat = s.catalog ?? {};
   const all = s.campaigns;
@@ -54,34 +93,6 @@ export function CampaignTable() {
 
   return (
     <div class="camp">
-      <div class="pane-head pane-head-wrap">
-        <div class="search">
-          <Icon name="search" size={14} />
-          <input type="search" placeholder="搜尋店名、商品、城市" aria-label="搜尋活動" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
-        </div>
-        <label class="select-wrap">
-          <span class="sr">顯示範圍</span>
-          <select value={filter} onChange={(e) => setPref('campFilter', (e.currentTarget as HTMLSelectElement).value)} aria-label="顯示範圍">
-            {FILTERS.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-          <Icon name="chevronDown" size={14} />
-        </label>
-        <span class="muted count-note">
-          {rows.length} / {all.length} 筆
-        </span>
-        <div class="fill" />
-        <Button size="sm" icon="link" onClick={() => (dialog.value = { kind: 'addCampaign' })}>
-          貼上連結新增
-        </Button>
-        <Button size="sm" kind="primary" icon="calendar" onClick={() => openArm()} disabled={noAccounts} title={noAccounts ? '先新增 LINE 帳號' : undefined}>
-          排程抽選…
-        </Button>
-      </div>
-
       {cat.error && all.length > 0 && (
         <div class="inline-note inline-bad" role="alert">
           <Icon name="alert" size={14} />
@@ -166,7 +177,7 @@ export function CampaignTable() {
           <div class="empty-actions">
             <Button
               onClick={() => {
-                setQ('');
+                campQuery.value = '';
                 setPref('campFilter', 'all');
               }}
             >

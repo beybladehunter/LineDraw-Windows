@@ -192,7 +192,7 @@ textarea {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 296px minmax(0, 1fr);
+  grid-template-columns: 288px minmax(0, 1fr);
 }
 .boot {
   display: grid;
@@ -215,7 +215,7 @@ textarea {
 /* ───────── 工具列 ───────── */
 .toolbar {
   flex: none;
-  height: 48px;
+  height: 44px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -637,8 +637,8 @@ input.dt {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 6px 16px;
+  min-height: 36px;
+  padding: 4px 16px;
   border-bottom: 1px solid;
 }
 .banner-text {
@@ -734,7 +734,7 @@ input.dt {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   column-gap: 10px;
-  padding: 10px 12px 12px 16px;
+  padding: 9px 12px 11px 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
@@ -781,6 +781,8 @@ input.dt {
   margin-right: -6px;
 }
 .acct-name {
+  flex: 1;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   overflow: hidden;
@@ -825,7 +827,8 @@ input.dt {
 .acct-meta {
   font-size: 12px;
   color: var(--text-3);
-  margin-top: 1px;
+  white-space: nowrap;
+  margin-right: 2px;
 }
 .acct-bar {
   position: absolute;
@@ -885,9 +888,9 @@ input.dt {
 }
 .side-note {
   flex: none;
-  padding: 10px 16px 12px;
+  padding: 8px 16px 9px;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--text-3);
   border-top: 1px solid var(--line);
 }
@@ -905,9 +908,9 @@ input.dt {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 18px;
-  min-height: 40px;
-  padding: 6px 16px;
+  gap: 6px 16px;
+  min-height: 38px;
+  padding: 5px 16px;
   background: var(--panel-2);
   border-bottom: 1px solid var(--line);
 }
@@ -929,8 +932,19 @@ input.dt {
   padding: 0 16px;
   border-bottom: 1px solid var(--line);
   display: flex;
-  align-items: flex-end;
-  height: 40px;
+  align-items: stretch;
+  height: 44px;
+}
+.tabtools {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 16px;
+}
+.tabtools .search input {
+  width: 150px;
 }
 .seg-tabs {
   background: transparent;
@@ -1182,13 +1196,14 @@ input.dt {
   display: flex;
   align-items: flex-start;
   gap: 4px;
+  margin: -3px -6px 0 0;
+}
+.job-cta {
+  margin-top: 8px;
 }
 .job.is-final .job-title {
   color: var(--text-2);
   font-weight: 500;
-}
-.job-attn {
-  box-shadow: inset 4px 0 0 var(--warn-line);
 }
 .detail-attn {
   color: var(--warn);
@@ -1197,6 +1212,9 @@ input.dt {
 .detail-bad {
   color: var(--bad);
   font-weight: 550;
+}
+.job-attn {
+  box-shadow: inset 4px 0 0 var(--warn-line);
 }
 .job-bar {
   position: absolute;
@@ -1482,6 +1500,7 @@ input.dt {
 }
 .log-cols .lc {
   font-family: var(--font);
+  font-size: 11px;
 }
 .lc-time {
   color: var(--log-dim);

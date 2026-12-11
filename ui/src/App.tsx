@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { JOB_ACTIVE, JOB_NEEDS_LOGIN } from './labels';
 import { app, bootError, dialog, init, login, prefs, ready, setPref } from './store';
 import { Banners } from './components/Banners';
-import { CampaignTable } from './components/CampaignTable';
+import { CampaignControls, CampaignTable } from './components/CampaignTable';
 import { AddCampaignDialog, ArmDialog, LoginDialog, RemoveAccountDialog, SettingsDialog } from './components/Dialogs';
 import { DemoDialog } from './components/DemoDialog';
 import { JobList } from './components/JobList';
@@ -39,6 +39,12 @@ function Main({ wide }: { wide: boolean }) {
       {wide ? (
         <div class="main-cols">
           <section class="col col-camp" aria-label="活動清單">
+            <div class="pane-head pane-head-wrap">
+              <h2>
+                活動清單 <span class="count">{s.campaigns.length}</span>
+              </h2>
+              <CampaignControls />
+            </div>
             <CampaignTable />
           </section>
           <section class="col col-jobs" aria-label="排程任務">
@@ -62,8 +68,13 @@ function Main({ wide }: { wide: boolean }) {
               ]}
               onChange={(v) => setPref('tab', v)}
             />
+            {tab === 'campaigns' && (
+              <div class="tabtools">
+                <CampaignControls />
+              </div>
+            )}
           </div>
-          <div class="tabbody">{tab === 'campaigns' ? <CampaignTable /> : <JobList />}</div>
+          <div class="tabbody">{tab === 'campaigns' ? <CampaignTable /> : <JobList showHead={false} />}</div>
         </>
       )}
     </main>

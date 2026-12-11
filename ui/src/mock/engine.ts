@@ -620,7 +620,7 @@ export function createMockIpc(): Ipc {
 
     const hua = mkAcc('阿花', 41 * 60 + 12);
     const ming = mkAcc('小明', name === 'expiring' ? 6 * 60 + 30 : 7 * 60 + 48);
-    const hao = mkAcc('志豪', name === 'expired' ? -3 * 60 : null);
+    const hao = mkAcc('志豪', -3 * 60);
     const ling = mkAcc('美玲', 52 * 60 + 30);
     if (name === 'hunter-empty') {
       accounts = [hua, ling];
@@ -651,7 +651,11 @@ export function createMockIpc(): Ipc {
       jobs.push(j);
       return j;
     };
-    const lg = (level: LogLevel, event: string, message: string, extra: Partial<LogEntry>) => log(level, event, message, extra);
+    let seedTs = Date.now() - 16_000;
+    const lg = (level: LogLevel, event: string, message: string, extra: Partial<LogEntry>) => {
+      seedTs += 120 + Math.floor(rnd() * 900);
+      log(level, event, message, extra, seedTs);
+    };
 
     if (name === 'normal' || name === 'expiring' || name === 'expired' || name === 'syncerror') {
       // 待開火：20 分鐘後的活動，4 個帳號，其中兩個授權撐不到開火

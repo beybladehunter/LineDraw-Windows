@@ -71,7 +71,7 @@ function Detail({ j, now }: { j: Job; now: number }) {
   }
 }
 
-export function JobList() {
+export function JobList({ showHead = true }: { showHead?: boolean }) {
   const s = app.value!;
   const now = nowMs.value;
   const jobs = sortJobs(s.jobs);
@@ -96,13 +96,15 @@ export function JobList() {
 
   return (
     <div class="jobs">
-      <div class="pane-head">
-        <h2>
-          排程任務 <span class="count">{jobs.length}</span>
-        </h2>
-        <span class="muted">{active > 0 ? `${active} 項進行中或等待中` : '全部已結束'}</span>
-        <div class="fill" />
-      </div>
+      {showHead && (
+        <div class="pane-head">
+          <h2>
+            排程任務 <span class="count">{jobs.length}</span>
+          </h2>
+          <span class="muted">{active > 0 ? `${active} 項進行中或等待中` : '全部已結束'}</span>
+          <div class="fill" />
+        </div>
+      )}
       <ul class="joblist">
         {jobs.map((j) => {
           const acc = s.accounts.find((a) => a.id === j.accountId);
@@ -123,13 +125,15 @@ export function JobList() {
                   <span class="dot">·</span>
                   <Detail j={j} now={now} />
                 </div>
+                {needsLogin && acc && (
+                  <div class="job-cta">
+                    <Button size="sm" kind="primary" icon="login" onClick={() => void relogin(acc.id)}>
+                      重新登入「{acc.displayName}」
+                    </Button>
+                  </div>
+                )}
               </div>
               <div class="job-actions">
-                {needsLogin && acc && (
-                  <Button size="sm" kind="primary" icon="login" onClick={() => void relogin(acc.id)}>
-                    重新登入
-                  </Button>
-                )}
                 {cancellable && (
                   <Button size="sm" kind="quiet" onClick={() => void cancelJob(j.id)} title={`取消這項任務（${fmtFull(j.fireAtMs)}）`}>
                     取消

@@ -18,7 +18,7 @@ function avatarHue(name: string): number {
 }
 
 function statusText(a: LiveAccount): string {
-  if (a.live === 'needs_login') return a.expiresAtMs != null ? '授權已過期' : '尚未登入';
+  if (a.live === 'needs_login') return a.expiresAtMs != null ? `授權已過期 ${fmtHM(a.expiresAtMs)}` : '尚未登入';
   return `授權剩餘 ${fmtDur((a.remainingMs ?? 0) / 1000)}`;
 }
 
@@ -28,10 +28,7 @@ function AccountRow({ a }: { a: LiveAccount }) {
   const waitingLogin = jobs.filter((j) => j.state === 'waiting_login' || j.state === 'paused_login').length;
   const pct = a.remainingMs != null ? Math.min(100, (a.remainingMs / 3_600_000) * 100) : 0;
   const busy = !!login.value && (login.value.phase === 'opened' || login.value.phase === 'exchanging');
-  const meta: string[] = [];
-  if (a.live === 'expiring') meta.push('即將到期');
-  if (a.live === 'needs_login' && a.expiresAtMs != null) meta.push(`${fmtHM(a.expiresAtMs)} 過期`);
-  if (jobs.length) meta.push(`排程 ${jobs.length} 項${waitingLogin ? `，${waitingLogin} 項等登入` : ''}`);
+  const meta = jobs.length ? `排程 ${jobs.length}${waitingLogin ? `（${waitingLogin} 待登入）` : ''}` : '';
 
   return (
     <li class={`acct acct-${a.live}`} aria-label={`${a.displayName}，${statusText(a)}`}>
@@ -42,6 +39,7 @@ function AccountRow({ a }: { a: LiveAccount }) {
         <div class="acct-name" title={a.displayName}>
           {a.displayName}
         </div>
+        {meta && <span class="acct-meta" title="進行中與等待中的排程任務">{meta}</span>}
         <MenuButton label={`「${a.displayName}」更多操作`} items={[{ label: '移除帳號…', danger: true, icon: 'trash', onSelect: () => (dialog.value = { kind: 'removeAccount', accountId: a.id }) }]} />
       </div>
       <div class="acct-line">
@@ -60,7 +58,6 @@ function AccountRow({ a }: { a: LiveAccount }) {
           重新登入
         </Button>
       </div>
-      {meta.length > 0 && <div class="acct-meta">{meta.join(' · ')}</div>}
       <div class="acct-bar" aria-hidden="true">
         <i style={{ width: `${pct}%` }} />
       </div>
@@ -107,7 +104,7 @@ export function Sidebar() {
       )}
 
       <p class="side-note">
-        LINE 授權只有 1 小時，無法自動續期。到期後需要重新登入；排程中的抽選會暫停，登入後自動接續。
+        LINE 授權只有 1 小時，無法自動續期。到期需重新登入，暫停的抽選會自動接續。
       </p>
     </aside>
   );

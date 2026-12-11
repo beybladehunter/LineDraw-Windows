@@ -1,0 +1,251 @@
+// mock 模式下的流程驗證：503 重試倒數、授權到期→暫停→重新登入→接續、sub 不符、排程對話框警告、設定驗證、
+// 貼上連結、記錄篩選與暫停、鍵盤操作、無外部請求。需要先 `npm run dev`（port 1420）。
+import { loadPuppeteer, openPage, sleep } from './lib.mjs';
+
+const puppeteer = loadPuppeteer();
+const browser = await puppeteer.launch({ headless: 'shell' });
+let pass = 0;
+let fail = 0;
+const ok = (cond, name, extra = '') => {
+  if (cond) pass++;
+  else fail++;
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`);
+};
+
+const text = (page, sel) => page.$$eval(sel, (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+const clickBtn = (page, label, scope = 'body') =>
+  page.evaluate(
+    (label, scope) => {
+      const root = document.querySelector(scope);
+      const b = [...root.querySelectorAll('button')].find((x) => x.textContent.trim().includes(label) && !x.disabled);
+      if (b) b.click();
+      return !!b;
+    },
+    label,
+    scope,
+  );
+async function waitFor(page, fn, timeout = 15000, ...args) {
+  try {
+    await page.waitForFunction(fn, { timeout, polling: 200 }, ...args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+const jobTexts = (page) => text(page, '.job');
+const logText = (page) => page.$eval('.log-body', (e) => e.innerText).catch(() => '');
+const allLogs = (page) => page.evaluate(() => window.__mock && document.querySelector('.log-count')?.textContent);
+
+try {
+  // ───── F1：503 重試倒數 ─────
+  {
+    const { page, external, errors } = await openPage(browser, { w: 1440, h: 900, query: 'scenario=retrying&auto=0' });
+    await sleep(500);
+    ok(await waitFor(page, () => [...document.querySelectorAll('.job-sub')].some((e) => /後重試/.test(e.textContent)), 12000), 'F1 503 後任務顯示「N 秒後重試」倒數');
+    const before = (await jobTexts(page)).join('|').match(/已嘗試 (\d+)\/30/g);
+    await sleep(7000);
+    const after = (await jobTexts(page)).join('|').match(/已嘗試 (\d+)\/30/g);
+    ok(!!before && !!after && JSON.stringify(before) !== JSON.stringify(after), 'F1 嘗試次數隨時間增加', `${before} → ${after}`);
+    const lg = await logText(page);
+    ok(/503/.test(lg) && /RETRY_WAIT/.test(lg) && /ATTEMPT/.test(lg), 'F1 Log 出現 ATTEMPT 503 與 RETRY_WAIT');
+    // 自動重試設定改間隔後生效
+    ok(errors.length === 0, 'F1 沒有 console 錯誤', errors.join(';'));
+    ok(external.length === 0, 'F1 沒有任何對外網路請求', external.join(','));
+    await page.close();
+  }
+
+  // ───── F2：重試中授權到期 → 暫停 → 重新登入 → 接續 ─────
+  {
+    const { page } = await openPage(browser, { w: 1000, h: 680, query: 'scenario=expiring&auto=0' });
+    await sleep(800);
+    ok((await text(page, '.banner')).some((t) => /小明.*授權剩餘/.test(t)), 'F2 即將到期橫幅顯示「授權剩餘 mm:ss」');
+    await page.evaluate(() => window.__mock.setRemaining('小明', 4));
+    ok(await waitFor(page, () => /已過期/.test(document.querySelector('.banners')?.textContent ?? ''), 8000), 'F2 授權到期後橫幅轉為「已過期」');
+    await page.evaluate(() => (document.querySelector('[role=radio]:nth-of-type(2)') , 0));
+    // 切到排程任務分頁
+    await clickBtn(page, '排程任務', '.tabbar');
+    ok(await waitFor(page, () => /暫停・需登入/.test(document.querySelector('.joblist')?.textContent ?? ''), 16000), 'F2 任務轉為「暫停・需登入」（保留嘗試次數）');
+    const lg = await logText(page);
+    ok(/PAUSED_LOGIN/.test(lg) && /TOKEN_EXPIRED/.test(lg), 'F2 Log 出現 TOKEN_EXPIRED 與 PAUSED_LOGIN');
+    const attemptsAtPause = (await jobTexts(page)).join('|').match(/停在 (\d+)\/30/)?.[1];
+    ok(!!attemptsAtPause, 'F2 暫停時顯示已用次數', `停在 ${attemptsAtPause}/30`);
+    await sleep(3500);
+    const lgAfter = await logText(page);
+    const n1 = (lg.match(/ATTEMPT/g) ?? []).length;
+    const n2 = (lgAfter.match(/ATTEMPT/g) ?? []).length;
+    ok(n1 === n2, 'F2 暫停後不再送出請求（ATTEMPT 數不變）', `${n1} → ${n2}`);
+    // 重新登入
+    await clickBtn(page, '重新登入「小明」', '.joblist');
+    ok(await waitFor(page, () => !!document.querySelector('.dialog .loginsteps'), 3000), 'F2 按任務列的一鍵重新登入會開登入對話框');
+    ok(await waitFor(page, () => /已登入/.test(document.querySelector('.dialog')?.textContent ?? ''), 9000), 'F2 登入完成顯示「已登入」');
+    await sleep(2200);
+    ok(await waitFor(page, () => !/暫停・需登入/.test(document.querySelector('.joblist')?.textContent ?? ''), 8000), 'F2 重新登入後任務自動接續（不再是暫停）');
+    ok(/RESUMED/.test(await logText(page)), 'F2 Log 出現 RESUMED');
+    const aAfter = (await jobTexts(page)).join('|').match(/已嘗試 (\d+)\/30/)?.[1];
+    ok(aAfter && Number(aAfter) >= Number(attemptsAtPause), 'F2 接續後嘗試次數沿用（未歸零）', `${attemptsAtPause} → ${aAfter}`);
+    await page.close();
+  }
+
+  // ───── F3：重新登入 sub 不符 ─────
+  {
+    const { page } = await openPage(browser, { w: 1000, h: 680, query: 'scenario=expired&auto=0' });
+    await sleep(600);
+    await page.evaluate(() => window.__mock.nextLoginMismatch(true));
+    await clickBtn(page, '重新登入', '.acct-needs_login');
+    ok(await waitFor(page, () => /另一個 LINE 帳號/.test(document.querySelector('.dialog')?.textContent ?? ''), 8000), 'F3 登入了不同 LINE 帳號時顯示拒絕說明');
+    ok(!!(await page.$('.dialog [role=alert]')), 'F3 錯誤以 role=alert 呈現');
+    ok(/LOGIN_FAIL/.test(await logText(page)), 'F3 Log 記錄 LOGIN_FAIL');
+    await page.close();
+  }
+
+  // ───── F4：排程對話框與 B3 警告 ─────
+  {
+    const { page } = await openPage(browser, { w: 1000, h: 680, query: 'auto=0' });
+    await sleep(600);
+    // 篩選「尚未開始」，從第一列（20 分鐘後開始）開啟對話框
+    await page.select('select[aria-label="顯示範圍"]', 'upcoming');
+    await sleep(200);
+    // 第 1 列（20 分鐘後）：授權不足時應提示「現在」重新登入；第 2 列（約 2 小時後）：提示 HH:mm
+    await page.evaluate(() => [...document.querySelectorAll('.grid tbody tr')][0].querySelector('button').click());
+    await waitFor(page, () => !!document.querySelector('.dialog .pick-list'), 3000);
+    ok((await text(page, '.dialog .pick-note')).some((t) => /授權會在抽選開始前過期，請現在重新登入/.test(t)), 'F4 20 分鐘後開火、授權不足 → 提示「請現在重新登入」');
+    await page.keyboard.press('Escape');
+    await sleep(200);
+    await page.evaluate(() => [...document.querySelectorAll('.grid tbody tr')][1].querySelector('button').click());
+    ok(await waitFor(page, () => !!document.querySelector('.dialog .pick-list'), 3000), 'F4 從活動列開啟抽選對話框，預設「活動開始時」');
+    ok(await page.$eval('.dialog input[type=radio]', (e) => e.checked), 'F4 尚未開始的活動預設模式是 at_start');
+    const notes = await text(page, '.dialog .pick-note');
+    ok(notes.some((t) => /授權會在抽選開始前過期，請在 \d\d:\d\d 之後重新登入/.test(t)), 'F4 授權撐不到開火時標示「請在 HH:mm 之後重新登入」', notes[0] ?? '');
+    ok((await text(page, '.dialog .dialog-foot .btn-primary'))[0] === '建立排程', 'F4 排程模式按鈕是「建立排程」');
+    // 立即模式：過期帳號被擋
+    await page.evaluate(() => document.querySelectorAll('.dialog input[type=radio]')[2].click());
+    await sleep(200);
+    const blocked = await page.evaluate(() => [...document.querySelectorAll('.dialog .pick input[type=checkbox]')].filter((i) => i.disabled).length);
+    ok(blocked >= 1, 'F4 立即抽選時已過期帳號不可勾選', `disabled=${blocked}`);
+    ok((await text(page, '.dialog .dialog-foot .btn-primary'))[0] === '立即抽選', 'F4 立即模式的按鈕文字是「立即抽選」');
+    await page.keyboard.press('Escape');
+    ok(await waitFor(page, () => !document.querySelector('.dialog'), 2000), 'F4 Esc 關閉對話框');
+    // 指定時間早於現在 → 錯誤
+    await page.evaluate(() => [...document.querySelectorAll('.grid tbody tr')][1].querySelector('button').click());
+    await sleep(300);
+    await page.evaluate(() => document.querySelectorAll('.dialog input[type=radio]')[1].click());
+    await page.evaluate(() => {
+      const i = document.querySelector('.dialog input.dt');
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(i, '2026-12-11T19:00:00');
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await sleep(200);
+    ok(/指定時間已經過了/.test((await text(page, '.dialog'))[0]), 'F4 指定時間已過會顯示錯誤並停用建立');
+    ok(await page.$eval('.dialog .dialog-foot .btn-primary', (e) => e.disabled), 'F4 錯誤時「建立排程」停用');
+    await page.evaluate(() => document.querySelectorAll('.dialog input[type=radio]')[0].click());
+    await sleep(200);
+    ok(await clickBtn(page, '建立排程', '.dialog'), 'F4 建立排程（活動開始時）');
+    ok(await waitFor(page, () => /已建立/.test(document.querySelector('.toasts')?.textContent ?? ''), 3000), 'F4 建立後出現確認 toast');
+    ok(await waitFor(page, () => /排程任務 \d+/.test(document.querySelector('.tabbar .is-on')?.textContent ?? ''), 3000), 'F4 建立後自動切到排程任務分頁');
+    ok(/ARMED/.test(await logText(page)), 'F4 Log 出現 ARMED');
+    await page.close();
+  }
+
+  // ───── F5：設定欄位驗證與重試關閉 ─────
+  {
+    const { page } = await openPage(browser, { w: 1000, h: 680, query: 'scenario=retrying&auto=0' });
+    await sleep(600);
+    const maxSel = '#strip-max';
+    ok((await page.$eval(maxSel, (e) => e.value)) === '30', 'F5 最多嘗試次數預設 30');
+    await page.click(maxSel, { clickCount: 3 });
+    await page.keyboard.type('0');
+    await page.keyboard.press('Enter');
+    await sleep(200);
+    ok((await page.$eval(maxSel, (e) => e.value)) === '30', 'F5 輸入 0（超出 1–999）會退回 30');
+    await page.click(maxSel, { clickCount: 3 });
+    await page.keyboard.type('12');
+    await page.keyboard.press('Enter');
+    await sleep(200);
+    ok((await page.$eval(maxSel, (e) => e.value)) === '12', 'F5 輸入 12 套用');
+    await page.click('#strip-interval', { clickCount: 3 });
+    await page.keyboard.type('121');
+    await page.keyboard.press('Tab');
+    await sleep(200);
+    ok((await page.$eval('#strip-interval', (e) => e.value)) === '3', 'F5 間隔 121（超過 120）退回 3');
+    // 關閉自動重試 → 欄位 disabled
+    await page.evaluate(() => document.querySelector('.strip input[type=checkbox]').click());
+    await sleep(300);
+    ok(await page.$eval(maxSel, (e) => e.disabled), 'F5 關閉自動重試後數字欄位停用');
+    ok(/重試已關閉/.test((await text(page, '.strip'))[0]), 'F5 設定列提示「重試已關閉」');
+    // 在設定對話框看得到同一組欄位與其他設定
+    await clickBtn(page, '更多設定');
+    await sleep(300);
+    const dlg = (await text(page, '.dialog'))[0];
+    ok(/自動重試/.test(dlg) && /最多嘗試/.test(dlg) && /授權剩餘不到/.test(dlg) && /提醒授權不足的帳號/.test(dlg) && /Windows 系統通知/.test(dlg), 'F5 設定對話框含重試、授權提醒門檻、重新登入提醒、通知');
+    await page.keyboard.press('Escape');
+    await page.close();
+  }
+
+  // ───── F6：貼上連結 ─────
+  {
+    const { page } = await openPage(browser, { w: 1000, h: 680, query: 'auto=0' });
+    await sleep(600);
+    await clickBtn(page, '貼上連結');
+    await sleep(300);
+    await page.type('#add-url', 'not a link');
+    await page.keyboard.press('Enter');
+    ok(await waitFor(page, () => /看不出活動編號/.test(document.querySelector('.dialog')?.textContent ?? ''), 3000), 'F6 無效輸入顯示明確錯誤');
+    await page.click('#add-url', { clickCount: 3 });
+    await page.type('#add-url', 'https://lin.ee/AbCdEfG');
+    await page.keyboard.press('Enter');
+    ok(await waitFor(page, () => /已加入活動/.test(document.querySelector('.dialog')?.textContent ?? ''), 4000), 'F6 lin.ee 短網址解析後加入活動');
+    await clickBtn(page, '完成', '.dialog');
+    await sleep(300);
+    ok((await text(page, '.grid tbody tr'))[0]?.includes('自訂'), '貼上的活動置頂並標示「自訂」');
+    await page.close();
+  }
+
+  // ───── F7：記錄面板篩選／暫停 ─────
+  {
+    const { page } = await openPage(browser, { w: 1440, h: 900, query: 'scenario=retrying&auto=0' });
+    await sleep(6000);
+    const total = await page.$$eval('.lrow', (r) => r.length);
+    await clickBtn(page, '授權', '.log-head');
+    await sleep(300);
+    const authOnly = await page.$$eval('.lrow .lc-ev', (r) => r.map((e) => e.textContent));
+    ok(authOnly.every((e) => /LOGIN|TOKEN|PAUSED|RESUMED/.test(e)), 'F7 類別篩選「授權」只剩授權事件', authOnly.slice(0, 3).join(','));
+    await clickBtn(page, '全部', '.log-head');
+    await sleep(200);
+    await clickBtn(page, '暫停捲動', '.log-head');
+    const n0 = await page.$$eval('.lrow', (r) => r.length);
+    await sleep(5000);
+    ok(await waitFor(page, () => /新記錄|新增 \d+ 筆/.test(document.querySelector('.logpanel')?.textContent ?? ''), 6000), 'F7 暫停捲動後顯示新增筆數', `rows ${total}→${n0}`);
+    await clickBtn(page, '繼續', '.log-head');
+    await sleep(300);
+    const atBottom = await page.$eval('.log-body', (e) => e.scrollHeight - e.scrollTop - e.clientHeight < 8);
+    ok(atBottom, 'F7 繼續後回到最新');
+    await page.close();
+  }
+
+  // ───── F8：鍵盤與焦點 ─────
+  {
+    const { page } = await openPage(browser, { w: 1000, h: 680, query: 'auto=0' });
+    await sleep(600);
+    const seen = new Set();
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      const d = await page.evaluate(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body) return null;
+        const cs = getComputedStyle(a);
+        return { tag: a.tagName, label: (a.getAttribute('aria-label') || a.textContent || '').trim().slice(0, 12), outline: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2 ? 'ring' : cs.boxShadow !== 'none' ? 'shadow' : 'none' };
+      });
+      if (d) seen.add(JSON.stringify(d));
+    }
+    const list = [...seen].map((x) => JSON.parse(x));
+    const noRing = list.filter((d) => d.outline === 'none' && d.tag !== 'INPUT' && d.tag !== 'SELECT');
+    ok(list.length >= 20, 'F8 Tab 可依序走過 20 個以上的控制項', `${list.length}`);
+    ok(noRing.length === 0, 'F8 每個鍵盤焦點都有可見的外框', noRing.map((d) => d.label).join(','));
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}
+console.log(`\n${pass} 項通過，${fail} 項失敗`);
+process.exit(fail ? 1 : 0);

@@ -7,7 +7,7 @@ export function RetryFields({ idPrefix = 'rf' }: { idPrefix?: string }) {
   return (
     <>
       <Checkbox checked={s.retryEnabled} onChange={(v) => void updateSettings({ retryEnabled: v })}>
-        遇到 503／網路錯誤時自動重試
+        自動重試
       </Checkbox>
       <label class={`field-inline${s.retryEnabled ? '' : ' is-disabled'}`} for={`${idPrefix}-interval`}>
         間隔

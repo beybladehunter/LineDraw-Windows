@@ -28,6 +28,8 @@ export const dismissed = signal<ReadonlySet<string>>(new Set());
 /** 校正後的「現在」（ms）。每秒更新一次，倒數元件讀它 */
 export const nowMs = signal(Date.now());
 export const ipcKind = signal<'tauri' | 'mock'>('mock');
+/** 活動清單的搜尋字串（不持久化） */
+export const campQuery = signal('');
 
 export const DEFAULT_SOURCES: SourceInfo[] = [
   { id: 'funbox', name: 'Funbox' },
