@@ -1,0 +1,31 @@
+[package]
+name = "linedraw-core"
+description = "LineDraw 核心：LINE 優惠券抽選協定、授權狀態機、重試引擎、排程、log、清單來源（純 Rust，可在任何平台單元測試）"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+linedraw-platform = { path = "../linedraw-platform" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "fs"] }
+tokio-util = "0.7"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+url = "2"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+scraper = "0.29"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+percent-encoding = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+tempfile = "3"
+flate2 = "1"
