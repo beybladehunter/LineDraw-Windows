@@ -33,7 +33,7 @@ function Detail({ j, now }: { j: Job; now: number }) {
       );
     }
     case 'waiting_login': {
-      const after = j.fireAtMs + 60_000 - 3_600_000;
+      const after = j.reloginAfterMs ?? j.fireAtMs + 60_000 - 3_600_000;
       return (
         <span class="detail-attn">
           開火 {fmtClock(j.fireAtMs)}。授權會在開火前過期，{after <= now ? '請現在重新登入' : `請在 ${fmtHM(after)} 之後重新登入`}
@@ -63,9 +63,9 @@ function Detail({ j, now }: { j: Job; now: number }) {
       );
     }
     case 'gave_up':
-      return <span class="detail-bad">嘗試 {attempts} 次後停止，沒有取得結果</span>;
+      return <span class="detail-bad">{j.message || `嘗試 ${attempts} 次後停止，沒有取得結果`}</span>;
     case 'skipped_needs_login':
-      return <span class="detail-bad">開火前沒有有效授權，已略過（{fmtClock(j.fireAtMs)}）</span>;
+      return <span class="detail-bad">{j.message || `開火前沒有有效授權，已略過（${fmtClock(j.fireAtMs)}）`}</span>;
     case 'cancelled':
       return <span class="muted">已取消</span>;
   }

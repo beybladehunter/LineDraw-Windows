@@ -85,7 +85,7 @@ export function ArmDialog({ campaignKey }: { campaignKey?: string }) {
     if (covered) return null;
     const after = fireAt + 60_000 - 3_600_000;
     return {
-      text: `授權會在抽選開始前過期，${after <= now ? '請現在重新登入' : `請在 ${fmtHM(after)} 之後重新登入`}。仍可建立排程，登入前任務會等待。`,
+      text: `授權會在抽選開始前過期，${after <= now ? '請現在重新登入' : `請在 ${fmtHM(after)} 之後重新登入`}`,
       tone: 'warn',
     };
   };
@@ -238,6 +238,9 @@ export function ArmDialog({ campaignKey }: { campaignKey?: string }) {
           </div>
         </fieldset>
 
+        {mode !== 'now' && live.some((a) => picked.has(a.id) && accountNote(a)) && (
+          <p class="fhint warn-hint">仍可建立排程。登入前這些帳號的任務會等待；開火前 {st.reloginLeadMin} 分鐘提醒，開火前 90 秒仍沒有有效授權就略過並通知。</p>
+        )}
         <div class="summary" role="note">
           {mode === 'now' ? (
             <p>會立即對 {chosen.length} 個帳號開始抽選；同一帳號的多個活動依序進行，不同帳號同時進行（上限 5 個）。</p>

@@ -174,16 +174,20 @@ export async function reloadState() {
 // ── 初始化 ───────────────────────────────────────────────
 let logBuffer: LogEntry[] = [];
 let logRaf = 0;
+let historyLoaded = false;
+function flushLogs() {
+  logRaf = 0;
+  if (!historyLoaded) return; // 歷史還沒載入前先留在緩衝區，載入後一起合併（依 seq 去重）
+  const last = logs.value.length ? logs.value[logs.value.length - 1].seq : 0;
+  const fresh = logBuffer.filter((e) => e.seq > last);
+  logBuffer = [];
+  if (!fresh.length) return;
+  const merged = logs.value.concat(fresh);
+  logs.value = merged.length > LOG_CAP ? merged.slice(merged.length - LOG_CAP) : merged;
+}
 function pushLog(e: LogEntry) {
   logBuffer.push(e);
-  if (!logRaf) {
-    logRaf = requestAnimationFrame(() => {
-      logRaf = 0;
-      const merged = logs.value.concat(logBuffer);
-      logBuffer = [];
-      logs.value = merged.length > LOG_CAP ? merged.slice(merged.length - LOG_CAP) : merged;
-    });
-  }
+  if (!logRaf) logRaf = requestAnimationFrame(flushLogs);
 }
 
 let tickTimer = 0;
@@ -200,11 +204,7 @@ export async function init() {
   try {
     ipc = await getIpc();
     ipcKind.value = ipc.kind;
-    const [state, history] = await Promise.all([ipc.app_state(), ipc.get_logs({ limit: LOG_CAP }).catch(() => [] as LogEntry[])]);
-    applyState(state);
-    logs.value = history;
-    nowMs.value = Date.now() + clockOffset();
-
+    // 先掛上事件監聽，再讀歷史，避免兩者之間漏掉 log（合併時依 seq 去重）
     await Promise.all([
       ipc.on('accounts_changed', (p) => {
         if (Array.isArray(p) && app.value) app.value = { ...app.value, accounts: p };
@@ -229,6 +229,12 @@ export async function init() {
       ipc.on('login_event', (e) => onLoginEvent(e)),
       ipc.on('notice', (n) => mergeNotices([n])),
     ]);
+    const [state, history] = await Promise.all([ipc.app_state(), ipc.get_logs({ limit: LOG_CAP }).catch(() => [] as LogEntry[])]);
+    applyState(state);
+    logs.value = history;
+    historyLoaded = true;
+    flushLogs();
+    nowMs.value = Date.now() + clockOffset();
     startClock();
     ready.value = true;
   } catch (e) {
@@ -269,7 +275,8 @@ export async function addAccount() {
   if (login.value && (login.value.phase === 'opened' || login.value.phase === 'exchanging')) return;
   try {
     const r = await ipc.add_account_start();
-    login.value = { loginId: r.loginId, phase: 'opened' };
+    // 核心的 login_event 可能比回傳值先到，已建立的 session 不要被蓋掉
+    if (login.value?.loginId !== r.loginId) login.value = { loginId: r.loginId, phase: 'opened' };
   } catch (e) {
     toast('error', `無法開啟登入視窗：${errText(e)}`);
   }
@@ -280,7 +287,8 @@ export async function relogin(accountId: string) {
   const acc = app.value?.accounts.find((a) => a.id === accountId);
   try {
     const r = await ipc.relogin(accountId);
-    login.value = { loginId: r.loginId, accountId, accountName: acc?.displayName, phase: 'opened' };
+    if (login.value?.loginId !== r.loginId) login.value = { loginId: r.loginId, accountId, accountName: acc?.displayName, phase: 'opened' };
+    else login.value = { ...login.value, accountId, accountName: acc?.displayName };
   } catch (e) {
     toast('error', `無法開啟登入視窗：${errText(e)}`);
   }

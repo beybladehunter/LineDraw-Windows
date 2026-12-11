@@ -1501,6 +1501,8 @@ input.dt {
 .log-cols .lc {
   font-family: var(--font);
   font-size: 11px;
+  color: var(--log-dim);
+  font-weight: 400;
 }
 .lc-time {
   color: var(--log-dim);
@@ -1730,9 +1732,12 @@ input.dt {
   padding: 8px 10px;
   background: var(--bad-weak);
   border: 1px solid var(--bad-line);
+  box-shadow: inset 3px 0 0 var(--bad);
   border-radius: var(--r);
-  margin-top: 12px;
+  margin: 14px 0 12px;
   font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
 }
 .ok-line {
   display: flex;
@@ -1983,4 +1988,14 @@ input.dt {
   margin: auto;
   border-radius: 50%;
   background: var(--log-dim);
+}
+.warn-hint {
+  color: var(--text-2);
+  margin-top: -6px;
+}
+.dialog-body > .fhint:not(:first-child) {
+  margin-top: 14px;
+}
+.dialog-body > .ferr-block + .fhint {
+  margin-top: 0;
 }

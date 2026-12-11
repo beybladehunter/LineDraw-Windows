@@ -24,6 +24,8 @@ export interface Campaign {
   endMs?: number;
   source: string;
   myStatus?: MyStatus;
+  /** 契約外：accountId → 該帳號的結果 */
+  statusByAccount?: Record<string, MyStatus>;
 }
 
 export type JobState =
@@ -49,6 +51,12 @@ export interface Job {
   nextRetryAtMs?: number;
   /** lotteryStatus 原文（WON／LOST／REVIEW／…）；已有結果時可為 `ALREADY:WON` 之類，UI 兩種都吃 */
   result?: string | null;
+  // ── 契約外的選填欄位（核心有給就用，沒有 UI 自己推算）──
+  /** 最近一次狀態說明（例如「活動已結束」「503 重試用盡」） */
+  message?: string | null;
+  /** waiting_login：最早可以重新登入的時間（B3「請在 HH:mm 之後重新登入」） */
+  reloginAfterMs?: number | null;
+  mode?: 'at_start' | 'at_time' | 'now';
 }
 
 export interface Settings {

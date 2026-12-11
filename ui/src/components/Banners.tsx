@@ -30,7 +30,7 @@ function build(): Banner[] {
       tone: 'bad',
       accountId: a.id,
       dismissable: false,
-      text: `「${a.displayName}」授權已過期（${fmtHM(a.expiresAtMs!)}）。${n > 0 ? `${n} 項排程暫停，重新登入後會自動接續。` : '重新登入後才能抽選。'}`,
+      text: `「${a.displayName}」授權已過期（${fmtHM(a.expiresAtMs!)}）。${n > 0 ? `${n} 項排程在等重新登入，登入後會自動接續。` : '重新登入後才能抽選。'}`,
     });
   }
   for (const a of live.filter((x) => x.live === 'expiring')) {
