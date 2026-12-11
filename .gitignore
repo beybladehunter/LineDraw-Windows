@@ -1,0 +1,10 @@
+/target
+node_modules
+/src-tauri/gen
+/src-tauri/target
+/ui/node_modules
+/ui/dist
+*.log
+.DS_Store
+# 本機執行資料（不得提交）
+/.linedraw-dev

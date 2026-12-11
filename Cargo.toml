@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/linedraw-core", "crates/linedraw-platform", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+rust-version = "1.80"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+opt-level = "s"
+strip = true

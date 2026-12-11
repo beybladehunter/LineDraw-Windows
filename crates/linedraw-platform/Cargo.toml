@@ -1,0 +1,20 @@
+[package]
+name = "linedraw-platform"
+description = "LineDraw 平台層：DPAPI 加密保存、阻止睡眠。Windows 專屬實作用 cfg(windows)，其他平台提供可測試的替代。"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Power", "Win32_System_Memory"] }
+
+[target.'cfg(not(windows))'.dependencies]
+aes-gcm = "0.10"
+rand = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
