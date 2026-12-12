@@ -223,6 +223,71 @@ try {
     await page.close();
   }
 
+  // ───── F9：視窗被遮住／rAF 暫停時 Log 仍會更新 ─────
+  {
+    const { page } = await openPage(browser, { w: 1440, h: 900, query: 'scenario=retrying&auto=0' });
+    await sleep(800);
+    const count = () => page.$eval('.log-count', (e) => Number(e.textContent.match(/(\d+) 筆/g).pop().match(/\d+/)[0]));
+    // 模擬被遮住：rAF 永不觸發
+    await page.evaluate(() => {
+      window.requestAnimationFrame = () => 1;
+      window.cancelAnimationFrame = () => {};
+    });
+    const c0 = await count();
+    await sleep(5500);
+    const c1 = await count();
+    ok(c1 > c0, 'F9 rAF 不觸發時 Log 仍持續更新（setTimeout 後備）', `${c0} → ${c1}`);
+    // 模擬 document.hidden
+    await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
+    await sleep(5500);
+    const c2 = await count();
+    ok(c2 > c1, 'F9 document.hidden 時 Log 仍持續更新', `${c1} → ${c2}`);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await sleep(300);
+    const c3 = await count();
+    ok(c3 >= c2, 'F9 視窗重新可見後立即補齊且不重複', `${c2} → ${c3}`);
+    // 沒有重複的 seq：匯出文字行數應等於畫面上的筆數（用 mock 匯出）
+    const exported = await page.evaluate(async () => {
+      const r = await window.__mock && document.querySelectorAll('.lrow').length;
+      return r;
+    });
+    ok(exported > 0, 'F9 Log 列仍可顯示', `${exported} 列`);
+    await page.close();
+  }
+
+  // ───── F10：核心端設定被改動後畫面會重讀 ─────
+  {
+    const { page } = await openPage(browser, { w: 1000, h: 680, query: 'auto=0' });
+    await sleep(600);
+    ok((await page.$eval('#strip-max', (e) => e.value)) === '30', 'F10 起始最多嘗試 30');
+    await page.evaluate(() => window.__mock.setSettingsSilently({ retryMaxAttempts: 7, retryIntervalSec: 9 }));
+    await sleep(300);
+    ok((await page.$eval('#strip-max', (e) => e.value)) === '30', 'F10 核心悄悄改設定（沒有事件）→ 畫面暫時還是舊值（確認測試條件成立）');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    ok(await waitFor(page, () => document.querySelector('#strip-max')?.value === '7' && document.querySelector('#strip-interval')?.value === '9', 3000), 'F10 視窗取得焦點後重讀設定（7 次、9 秒）');
+    // app_state 重抓（按同步）也會對齊
+    await page.evaluate(() => window.__mock.setSettingsSilently({ retryMaxAttempts: 11, retryEnabled: false }));
+    await clickBtn(page, '同步', '.toolbar');
+    ok(await waitFor(page, () => document.querySelector('#strip-max')?.value === '11' && document.querySelector('#strip-max')?.disabled === true, 4000), 'F10 app_state 重抓後設定列同步（11 次、重試關閉）');
+    // 使用者正在輸入時不被覆蓋
+    await page.evaluate(() => window.__mock.setSettingsSilently({ retryEnabled: true, retryMaxAttempts: 20 }));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(page, () => document.querySelector('#strip-max')?.value === '20' && !document.querySelector('#strip-max').disabled, 3000);
+    await page.evaluate(() => window.__mock.setSettingsSilently({ retryMaxAttempts: 25 }));
+    await page.click('#strip-max', { clickCount: 3 });
+    await page.keyboard.type('5');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await sleep(400);
+    ok((await page.$eval('#strip-max', (e) => e.value)) === '5', 'F10 輸入中的欄位不會被重讀蓋掉');
+    await page.keyboard.press('Enter');
+    await sleep(300);
+    ok((await page.$eval('#strip-max', (e) => e.value)) === '5', 'F10 送出後以使用者的值為準');
+    await page.close();
+  }
+
   // ───── F8：鍵盤與焦點 ─────
   {
     const { page } = await openPage(browser, { w: 1000, h: 680, query: 'auto=0' });

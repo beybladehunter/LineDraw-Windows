@@ -23,7 +23,7 @@ ui/src/
   styles.css      設計 token 與全部樣式（單檔，約 2000 行）
 ui/scripts/
   screenshots.mjs 截圖（docs/screens/）
-  flows.mjs       mock 模式流程驗證（48 項）
+  flows.mjs       mock 模式流程驗證（58 項）
   contrast.mjs    文字對比度檢查
 ```
 
@@ -170,6 +170,8 @@ ui/scripts/
 - **啟動失敗**（`app_state()` 失敗）：整頁錯誤畫面與「重新載入」。
 - **清單來源失敗**：保留上次清單（SPEC §8-④），工具列與清單上方顯示原因與「重試」；沒有任何清單時顯示整塊錯誤狀態。
 - **登入失敗／sub 不符**：見上。
+- **Log 更新後備**：log 事件先進緩衝區，再由 `requestAnimationFrame` 與 `setTimeout`（120ms；視窗隱藏時 250ms）誰先到誰刷新；視窗被遮住或最小化時 rAF 會暫停，也不會漏 log。視窗重新可見或取得焦點時立即補齊，依 `seq` 去重。
+- **設定重讀**：`app_state()` 重抓後、登入完成、收到 `notice`、視窗取得焦點或重新可見、以及每 30 秒（可見時）都會呼叫 `get_settings()`，與畫面不同就更新設定列；使用者正在輸入的欄位與寫入中的設定不會被覆蓋。
 - **事件容錯**：`accounts_changed`／`jobs_changed` 收到不是陣列、`catalog_changed` 收到不認得的形狀時，改呼叫 `app_state()` 重抓；啟動時先掛事件監聽再讀歷史 log，依 `seq` 去重合併。
 
 ## 7. IPC 補充（契約沒寫死、UI 端選定的部分）
@@ -198,7 +200,7 @@ mock 的活動編號都以 `01MOCK` 開頭，不含規格 §11 的真實測試�
 
 在這台 macOS 上用無頭 Chrome（puppeteer，`headless: 'shell'`）對 mock 執行：
 
-- `node scripts/flows.mjs`：**48 項通過、0 失敗**。涵蓋 503 重試倒數與次數增加、重試期間授權到期→橫幅轉已過期→任務暫停→暫停後 3.5 秒內不再送請求→一鍵重新登入→接續且次數沿用（8→9）、sub 不符、排程對話框授權警告（含「請現在重新登入」與「請在 HH:mm 之後」兩種）、指定時間已過的錯誤、建立排程後切分頁、設定欄位範圍驗證、重試關閉、貼上無效連結與 `lin.ee` 短網址、Log 類別篩選與暫停／繼續、鍵盤焦點外框，以及全程 console 無錯誤、**對外請求 0 筆**（所有非 localhost 請求會被攔截並記錄）。
+- `node scripts/flows.mjs`：**58 項通過、0 失敗**。涵蓋 503 重試倒數與次數增加、重試期間授權到期→橫幅轉已過期→任務暫停→暫停後 3.5 秒內不再送請求→一鍵重新登入→接續且次數沿用（8→9）、sub 不符、排程對話框授權警告（含「請現在重新登入」與「請在 HH:mm 之後」兩種）、指定時間已過的錯誤、建立排程後切分頁、設定欄位範圍驗證、重試關閉、貼上無效連結與 `lin.ee` 短網址、Log 類別篩選與暫停／繼續、鍵盤焦點外框、rAF 暫停或 `document.hidden` 時 Log 仍更新（`setTimeout` 後備）、核心悄悄改設定後畫面重讀，以及全程 console 無錯誤、**對外請求 0 筆**（所有非 localhost 請求會被攔截並記錄）。
 - `node scripts/contrast.mjs`：2402 段文字 0 不合格。
 - `node scripts/screenshots.mjs`：30 張截圖（1000×680 與 1440×900、淺色與深色），截圖腳本同樣統計對外請求（0）與 console 錯誤（0）。
 - `npm run build`：通過（`tsc --noEmit` ＋ `vite build`）。

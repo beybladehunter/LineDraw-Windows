@@ -61,6 +61,8 @@ export interface MockHandle {
   /** 把所有時間往前推（相當於時間快轉 sec 秒） */
   fastForward(sec: number): void;
   armDemo(): void;
+  /** 不發任何事件地改核心設定（測試 UI 會不會自己重讀） */
+  setSettingsSilently(partial: Partial<Settings>): void;
   info(): { scenario: string; server: ServerMode; accounts: string[]; autoDemo: boolean };
 }
 
@@ -912,6 +914,9 @@ export function createMockIpc(): Ipc {
       pushAll();
     },
     armDemo,
+    setSettingsSilently(partial) {
+      settings = { ...settings, ...partial };
+    },
     info: () => ({ scenario: scenarioName, server: server.mode, accounts: accounts.map((a) => a.displayName), autoDemo }),
   };
 

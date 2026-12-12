@@ -151,10 +151,29 @@ function indexCampaigns(list: Campaign[]) {
   for (const c of list) campaignIndex.set(c.key, c);
 }
 
+/** 進行中的 set_settings 數量；期間不用核心回讀的設定覆蓋畫面（避免輸入到一半被舊值蓋掉） */
+let settingsWrites = 0;
+
 function applyState(s: AppState) {
   indexCampaigns(s.campaigns);
-  app.value = s;
+  const cur = app.value;
+  app.value = settingsWrites > 0 && cur ? { ...s, settings: cur.settings } : s;
   if (s.notices?.length) mergeNotices(s.notices);
+}
+
+/** 重新讀取核心的設定（核心端可能自己改了設定，或有別的來源改動）。重抓 app_state、登入完成、視窗回到前景、定時都會呼叫。 */
+export async function refreshSettings() {
+  if (!ipc || settingsWrites > 0) return;
+  try {
+    const next = await ipc.get_settings();
+    const cur = app.peek();
+    if (settingsWrites > 0 || !cur || !next || typeof next !== 'object') return;
+    const a = cur.settings;
+    const same = (Object.keys(next) as (keyof Settings)[]).every((k) => a[k] === next[k]);
+    if (!same) app.value = { ...cur, settings: { ...a, ...next } };
+  } catch {
+    /* 讀不到就維持目前畫面，下次再試 */
+  }
 }
 
 function mergeNotices(list: Notice[]) {
@@ -168,18 +187,34 @@ export async function reloadState() {
     applyState(await ipc.app_state());
   } catch (e) {
     toast('error', `讀取狀態失敗：${errText(e)}`);
+    return;
   }
+  // app_state 的 settings 若與 get_settings 不同（核心端分開維護），以 get_settings 為準
+  void refreshSettings();
 }
 
 // ── 初始化 ───────────────────────────────────────────────
 let logBuffer: LogEntry[] = [];
 let logRaf = 0;
+let logTimer = 0;
 let historyLoaded = false;
 function flushLogs() {
-  logRaf = 0;
+  // rAF 與 setTimeout 誰先到誰執行，另一個取消
+  if (logRaf) {
+    cancelAnimationFrame(logRaf);
+    logRaf = 0;
+  }
+  if (logTimer) {
+    clearTimeout(logTimer);
+    logTimer = 0;
+  }
   if (!historyLoaded) return; // 歷史還沒載入前先留在緩衝區，載入後一起合併（依 seq 去重）
+  if (!logBuffer.length) return;
   const last = logs.value.length ? logs.value[logs.value.length - 1].seq : 0;
-  const fresh = logBuffer.filter((e) => e.seq > last);
+  const seen = new Set<number>();
+  const fresh = logBuffer
+    .filter((e) => e.seq > last && !seen.has(e.seq) && (seen.add(e.seq), true))
+    .sort((x, y) => x.seq - y.seq);
   logBuffer = [];
   if (!fresh.length) return;
   const merged = logs.value.concat(fresh);
@@ -187,10 +222,21 @@ function flushLogs() {
 }
 function pushLog(e: LogEntry) {
   logBuffer.push(e);
-  if (!logRaf) logRaf = requestAnimationFrame(flushLogs);
+  if (logRaf || logTimer) return;
+  // 視窗被遮住或最小化時 requestAnimationFrame 會暫停：同時排一個 setTimeout 當後備，
+  // 隱藏時只用 setTimeout。log 事件一律先進緩衝區，不會因為 rAF 沒觸發而遺失。
+  if (!document.hidden) logRaf = requestAnimationFrame(flushLogs);
+  logTimer = window.setTimeout(flushLogs, document.hidden ? 250 : 120);
+}
+/** 視窗重新可見或取得焦點時立即補齊 */
+function onWake() {
+  if (document.hidden) return;
+  flushLogs();
+  void refreshSettings();
 }
 
 let tickTimer = 0;
+let settingsPoll = 0;
 function startClock() {
   const step = () => {
     const x = Date.now() + clockOffset();
@@ -227,7 +273,10 @@ export async function init() {
       }),
       ipc.on('log', (e) => pushLog(e)),
       ipc.on('login_event', (e) => onLoginEvent(e)),
-      ipc.on('notice', (n) => mergeNotices([n])),
+      ipc.on('notice', (n) => {
+        mergeNotices([n]);
+        void refreshSettings();
+      }),
     ]);
     const [state, history] = await Promise.all([ipc.app_state(), ipc.get_logs({ limit: LOG_CAP }).catch(() => [] as LogEntry[])]);
     applyState(state);
@@ -236,6 +285,12 @@ export async function init() {
     flushLogs();
     nowMs.value = Date.now() + clockOffset();
     startClock();
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    // 核心端設定被改動不一定有事件，保險起見每 30 秒（視窗可見時）對一次
+    settingsPoll = window.setInterval(() => {
+      if (!document.hidden) void refreshSettings();
+    }, 30_000);
     ready.value = true;
   } catch (e) {
     bootError.value = errText(e);
@@ -244,6 +299,9 @@ export async function init() {
 
 export function disposeClock() {
   clearInterval(tickTimer);
+  clearInterval(settingsPoll);
+  document.removeEventListener('visibilitychange', onWake);
+  window.removeEventListener('focus', onWake);
 }
 
 // ── 登入事件 ─────────────────────────────────────────────
@@ -263,7 +321,7 @@ function onLoginEvent(e: LoginEvent) {
   }
   login.value = { ...cur, phase: e.phase, message: e.message ?? cur.message, accountName: e.displayName ?? cur.accountName };
   if (e.phase === 'ok') {
-    void reloadState();
+    void reloadState(); // 內含 refreshSettings()
     setTimeout(() => {
       if (login.peek()?.loginId === e.loginId && login.peek()?.phase === 'ok') login.value = null;
     }, 1600);
@@ -370,13 +428,19 @@ export async function updateSettings(partial: Partial<Settings>) {
   const s = app.value;
   if (!s) return;
   app.value = { ...s, settings: { ...s.settings, ...partial } };
+  settingsWrites++;
   try {
     const next = await ipc.set_settings(partial);
     if (next && typeof next === 'object' && app.value) app.value = { ...app.value, settings: { ...app.value.settings, ...next } };
   } catch (e) {
     toast('error', `儲存設定失敗：${errText(e)}`);
+    settingsWrites--;
     await reloadState();
+    return;
   }
+  settingsWrites--;
+  // 核心可能把值修正過（例如範圍夾制），寫完再對一次
+  void refreshSettings();
 }
 
 export async function exportLogs() {
