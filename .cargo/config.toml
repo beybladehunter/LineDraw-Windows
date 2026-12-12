@@ -1,0 +1,5 @@
+# Windows（MSVC）：把 C 執行階段（CRT）靜態連結進執行檔，
+# 這樣單一的 LineDraw.exe 在沒有安裝「Visual C++ 可轉散發套件」的電腦上也能直接執行。
+# 只影響 x86_64-pc-windows-msvc 目標，不影響 macOS 上的開發與測試。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -24,6 +24,16 @@ export function sortCampaigns(list: Campaign[], now: number): Campaign[] {
   });
 }
 
+/** 已經有確定結果（中籤／未中籤／審核中）。這類活動再抽只會得到「已有結果」，不必勾選。 */
+export function hasResult(c: Campaign): boolean {
+  return c.myStatus === 'won' || c.myStatus === 'lost' || c.myStatus === 'review';
+}
+
+/** 可以勾選批次抽選：活動沒結束、而且還沒有結果。 */
+export function canDraw(c: Campaign, now: number): boolean {
+  return phaseOf(c, now) !== 'ended' && !hasResult(c);
+}
+
 export function matchesQuery(c: Campaign, q: string): boolean {
   if (!q) return true;
   const hay = `${c.title} ${c.city ?? ''} ${c.store ?? ''} ${c.product ?? ''} ${c.key}`.toLowerCase();

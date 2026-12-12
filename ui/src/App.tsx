@@ -4,6 +4,7 @@ import { app, bootError, dialog, init, login, prefs, ready, setPref } from './st
 import { Banners } from './components/Banners';
 import { CampaignControls, CampaignTable } from './components/CampaignTable';
 import { AddCampaignDialog, ArmDialog, LoginDialog, RemoveAccountDialog, SettingsDialog } from './components/Dialogs';
+import { ArmManyDialog } from './components/ArmManyDialog';
 import { DemoDialog } from './components/DemoDialog';
 import { JobList } from './components/JobList';
 import { LogPanel } from './components/LogPanel';
@@ -122,6 +123,7 @@ function Dialogs() {
   return (
     <>
       {d?.kind === 'arm' && <ArmDialog key={d.campaignKey ?? 'none'} campaignKey={d.campaignKey} />}
+      {d?.kind === 'armMany' && <ArmManyDialog key={d.campaignKeys.join(',')} keys={d.campaignKeys} />}
       {d?.kind === 'addCampaign' && <AddCampaignDialog />}
       {d?.kind === 'settings' && <SettingsDialog />}
       {d?.kind === 'removeAccount' && <RemoveAccountDialog accountId={d.accountId} />}

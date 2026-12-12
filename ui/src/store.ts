@@ -57,11 +57,28 @@ export const login = signal<LoginSession | null>(null);
 export type DialogState =
   | null
   | { kind: 'arm'; campaignKey?: string }
+  | { kind: 'armMany'; campaignKeys: string[] }
   | { kind: 'addCampaign' }
   | { kind: 'settings' }
   | { kind: 'removeAccount'; accountId: string }
   | { kind: 'demo' };
 export const dialog = signal<DialogState>(null);
+
+// ── 批次選取（一次抽選多個活動）──────────────────────────────
+/** 勾選中的活動 key。只存 key；實際可抽的清單在使用時才和目前的活動清單對照。 */
+export const selection = signal<ReadonlySet<string>>(new Set());
+export function setSelected(keys: Iterable<string>) {
+  selection.value = new Set(keys);
+}
+export function toggleSelected(key: string, on: boolean) {
+  const n = new Set(selection.value);
+  if (on) n.add(key);
+  else n.delete(key);
+  selection.value = n;
+}
+export function clearSelection() {
+  selection.value = new Set();
+}
 
 // ── Toast ────────────────────────────────────────────────
 export interface Toast {
@@ -413,6 +430,30 @@ export async function armJob(req: ArmJobRequest): Promise<Job[]> {
   const created = await ipc.arm_job(req);
   await reloadState();
   return created;
+}
+
+export interface ArmManyResult {
+  created: Job[];
+  failed: { campaignKey: string; message: string }[];
+}
+
+/**
+ * 一次替多個活動建立任務（每個活動各呼叫一次 arm_job，依序進行）。
+ * 單一活動失敗（例如已有進行中的任務、活動已結束）不會中斷其他活動，結果逐一回報。
+ */
+export async function armMany(reqs: ArmJobRequest[], onProgress?: (done: number, total: number) => void): Promise<ArmManyResult> {
+  const created: Job[] = [];
+  const failed: ArmManyResult['failed'] = [];
+  for (let i = 0; i < reqs.length; i++) {
+    try {
+      created.push(...(await ipc.arm_job(reqs[i])));
+    } catch (e) {
+      failed.push({ campaignKey: reqs[i].campaignKey, message: errText(e) });
+    }
+    onProgress?.(i + 1, reqs.length);
+  }
+  await reloadState();
+  return { created, failed };
 }
 
 export async function cancelJob(id: string) {

@@ -1,6 +1,7 @@
-# 打包 Windows 安裝檔（NSIS .exe 與 MSI）。
-# 注意：這個 workflow 只是寫好，作者尚未執行過（本機是 macOS，也沒有推送到 GitHub）。
-# 第一次在 GitHub 上跑時，若 tauri build 或 WebView2 引導程式下載有問題，請依錯誤訊息調整。
+# 打包 Windows 單一執行檔（LineDraw.exe）。不產生安裝檔：下載後直接雙擊執行。
+#
+# - 手動執行（workflow_dispatch）：跑測試、打包、冒煙測試，產物放在該次執行的 artifact。
+# - 推送 v* tag（例如 v1.0.0）：同上，另外會用 docs/releases/<tag>.md 當說明建立 GitHub release，並附上執行檔與 SHA-256。
 name: windows-build
 
 on:
@@ -16,12 +17,14 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: write # 只有推 v* tag 時才會用到（建立 release）
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -38,20 +41,79 @@ jobs:
           npm ci
           npm --prefix ui ci
 
-      # 核心與平台層的單元／整合測試（假時鐘＋假 LINE，不碰真實 LINE）。
-      # 兩個「真實網路」測試（Funbox／陀螺獵人／lin.ee）在 Windows runner 上也會執行；
-      # 若 runner 無法連外，可設 LINEDRAW_OFFLINE=1 略過（略過不算通過證據）。
+      # 核心與平台層的單元／整合測試（假時鐘＋假 LINE，不碰真實 LINE）；
+      # 在真實 Windows 上執行，測試用的加密保存走的是真實 DPAPI。
       - name: 測試
         run: cargo test -p linedraw-core -p linedraw-platform
 
-      # 型別檢查 Windows 專屬程式碼（DPAPI、SetThreadExecutionState）已隨上面的測試一起編譯並執行
-      - name: 打包安裝檔
-        run: npx tauri build
+      - name: 打包單一執行檔
+        run: npx tauri build --no-bundle
 
-      - uses: actions/upload-artifact@v4
+      - name: 整理輸出
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/linedraw-app.exe dist/LineDraw.exe
+          $h = (Get-FileHash dist/LineDraw.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  LineDraw.exe" | Out-File dist/LineDraw.exe.sha256 -Encoding ascii
+          "LineDraw.exe  {0:N0} bytes  sha256 {1}" -f (Get-Item dist/LineDraw.exe).Length, $h
+
+      # 單一執行檔不能依賴 VC++ 可轉散發套件（.cargo/config.toml 已靜態連結 CRT）。
+      - name: 檢查相依的 DLL
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $out = & $dumpbin.FullName /dependents dist/LineDraw.exe
+          $out | Write-Host
+          $bad = $out | Select-String -Pattern 'vcruntime|msvcp|vcomp|concrt' -CaseSensitive:$false
+          if ($bad) { Write-Error "仍依賴 VC++ 執行階段：$bad"; exit 1 }
+
+      # 在乾淨的 runner 上真的啟動一次（模擬模式：本機假 LINE，不連線 LINE），確認不會一啟動就崩潰。
+      - name: 啟動冒煙測試
+        shell: pwsh
+        run: |
+          $env:LINEDRAW_MOCK = "1"
+          $env:LINEDRAW_DATA_DIR = Join-Path $env:RUNNER_TEMP "ld-smoke"
+          $p = Start-Process -FilePath (Resolve-Path dist/LineDraw.exe) -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) { Write-Error "程式在 20 秒內結束（結束碼 $($p.ExitCode)）"; exit 1 }
+          Write-Host "程式仍在執行（PID $($p.Id)）"
+          $listening = (Test-NetConnection -ComputerName 127.0.0.1 -Port 17731 -WarningAction SilentlyContinue).TcpTestSucceeded
+          Write-Host "模擬模式的假 LINE 伺服器（127.0.0.1:17731）是否在監聽：$listening"
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path (Get-Location) "dist/smoke.png"))
+            Write-Host "已截圖 dist/smoke.png（$($b.Width)x$($b.Height)）"
+          } catch { Write-Warning "截圖失敗（不影響結果）：$_" }
+          Stop-Process -Id $p.Id -Force
+          if (-not $listening) { Write-Error "模擬模式的假伺服器沒有啟動，程式可能沒有完成初始化"; exit 1 }
+
+      - uses: actions/upload-artifact@v7
         with:
-          name: LineDraw-windows-installers
+          name: LineDraw-windows-exe
           if-no-files-found: error
           path: |
-            target/release/bundle/nsis/*.exe
-            target/release/bundle/msi/*.msi
+            dist/LineDraw.exe
+            dist/LineDraw.exe.sha256
+            dist/smoke.png
+
+      - name: 建立 release（只在推 v* tag 時）
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart('v')
+          $name = "LineDraw-$ver-windows-x64.exe"
+          Copy-Item dist/LineDraw.exe "dist/$name"
+          $h = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLower()
+          "$h  $name" | Out-File "dist/$name.sha256" -Encoding ascii
+          $notes = "docs/releases/$tag.md"
+          if (-not (Test-Path $notes)) { Write-Error "找不到 release 說明：$notes"; exit 1 }
+          gh release create $tag "dist/$name" "dist/$name.sha256" --title "LineDraw Windows $ver" --notes-file $notes

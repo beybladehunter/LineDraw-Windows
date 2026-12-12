@@ -1,10 +1,24 @@
+import { useEffect, useRef } from 'preact/hooks';
 import { Icon } from '../icons';
-import { FILTERS, matchesQuery, passesFilter, phaseOf, sortCampaigns } from '../campaign';
+import { FILTERS, canDraw, matchesQuery, passesFilter, phaseOf, sortCampaigns } from '../campaign';
 import { myStatusLabel } from '../labels';
-import { app, campQuery, dialog, nowMs, prefs, refreshCatalog, setPref } from '../store';
+import { app, campQuery, clearSelection, dialog, nowMs, prefs, refreshCatalog, selection, setPref, setSelected, toggleSelected } from '../store';
 import { fmtDateTime, fmtHM, fmtLong } from '../time';
 import type { Campaign } from '../types';
-import { Button, Chip } from '../ui';
+import { Button, Checkbox, Chip } from '../ui';
+
+/** 表頭的全選框：部分勾選時顯示半選狀態 */
+function HeaderCheck({ total, picked, onToggle }: { total: number; picked: number; onToggle: (on: boolean) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = picked > 0 && picked < total;
+  }, [picked, total]);
+  return (
+    <label class="check check-bare">
+      <input ref={ref} type="checkbox" checked={total > 0 && picked === total} disabled={total === 0} aria-label="全選可抽選的活動" onChange={(e) => onToggle((e.currentTarget as HTMLInputElement).checked)} />
+    </label>
+  );
+}
 
 function PhaseCell({ c, now }: { c: Campaign; now: number }) {
   const p = phaseOf(c, now);
@@ -90,6 +104,14 @@ export function CampaignTable() {
   const sourceName = (s.sources ?? []).find((x) => x.id === s.settings.source)?.name ?? s.settings.source;
 
   const openArm = (c?: Campaign) => (dialog.value = { kind: 'arm', campaignKey: c?.key });
+
+  // 批次選取：只有「還沒結束、也還沒有結果」的活動可以勾選
+  const sel = selection.value;
+  const drawableRows = rows.filter((c) => canDraw(c, now));
+  const selectedAll = all.filter((c) => sel.has(c.key) && canDraw(c, now));
+  const selectedVisible = drawableRows.filter((c) => sel.has(c.key));
+  const hiddenSelected = selectedAll.length - selectedVisible.length;
+  const openMany = () => (dialog.value = { kind: 'armMany', campaignKeys: selectedAll.map((c) => c.key) });
 
   return (
     <div class="camp">
@@ -186,10 +208,50 @@ export function CampaignTable() {
           </div>
         </div>
       ) : (
+        <>
+        <div class="selbar" role="region" aria-label="批次抽選">
+          {selectedAll.length > 0 ? (
+            <>
+              <span class="selbar-count">
+                已選 <b>{selectedAll.length}</b> 項
+                {hiddenSelected > 0 && <span class="muted">（其中 {hiddenSelected} 項被目前的篩選隱藏）</span>}
+              </span>
+              <Button size="sm" kind="quiet" onClick={clearSelection}>
+                清除選取
+              </Button>
+              <div class="fill" />
+              <Button size="sm" kind="primary" icon="calendar" onClick={openMany} disabled={noAccounts} title={noAccounts ? '先新增 LINE 帳號' : '一次替所有已選活動建立抽選任務'}>
+                抽選已選項目（{selectedAll.length}）…
+              </Button>
+            </>
+          ) : (
+            <>
+              <span class="muted">勾選要抽的活動，可以一次全部抽選或排程。</span>
+              <div class="fill" />
+              <Button size="sm" onClick={() => setSelected(drawableRows.map((c) => c.key))} disabled={drawableRows.length === 0} title="選取目前清單中所有還沒結束、也還沒有結果的活動">
+                選取全部可抽的（{drawableRows.length}）
+              </Button>
+            </>
+          )}
+        </div>
         <div class="tablewrap">
           <table class="grid">
             <thead>
               <tr>
+                <th class="c-sel">
+                  <HeaderCheck
+                    total={drawableRows.length}
+                    picked={selectedVisible.length}
+                    onToggle={(on) => {
+                      const next = new Set(sel);
+                      for (const c of drawableRows) {
+                        if (on) next.add(c.key);
+                        else next.delete(c.key);
+                      }
+                      setSelected(next);
+                    }}
+                  />
+                </th>
                 <th class="c-state">狀態</th>
                 <th>活動</th>
                 <th class="c-time">時間</th>
@@ -203,7 +265,15 @@ export function CampaignTable() {
               {rows.map((c) => {
                 const p = phaseOf(c, now);
                 return (
-                  <tr key={c.key} class={p === 'ended' ? 'is-ended' : ''} onDblClick={() => p !== 'ended' && !noAccounts && openArm(c)}>
+                  <tr key={c.key} class={`${p === 'ended' ? 'is-ended' : ''}${sel.has(c.key) && canDraw(c, now) ? ' is-selected' : ''}`} onDblClick={() => p !== 'ended' && !noAccounts && openArm(c)}>
+                    <td class="c-sel">
+                      <Checkbox
+                        checked={sel.has(c.key) && canDraw(c, now)}
+                        disabled={!canDraw(c, now)}
+                        aria-label={canDraw(c, now) ? `選取 ${c.product || c.title}` : p === 'ended' ? '活動已結束，不能選取' : '已有結果，不能選取'}
+                        onChange={(v) => toggleSelected(c.key, v)}
+                      />
+                    </td>
                     <td class="c-state">
                       <PhaseCell c={c} now={now} />
                     </td>
@@ -243,6 +313,7 @@ export function CampaignTable() {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

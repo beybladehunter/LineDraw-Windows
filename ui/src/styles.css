@@ -1999,3 +1999,96 @@ input.dt {
 .dialog-body > .ferr-block + .fhint {
   margin-top: 0;
 }
+
+/* 批次選取：勾選欄、操作列、批次對話 */
+.c-sel {
+  width: 34px;
+  padding-right: 0 !important;
+}
+.grid th.c-sel,
+.grid td.c-sel {
+  text-align: left;
+}
+.grid th.c-sel .check,
+.grid td.c-sel .check {
+  vertical-align: middle;
+}
+.check-bare {
+  gap: 0;
+}
+.check input:indeterminate {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.check input:indeterminate::after {
+  content: '';
+  width: 8px;
+  height: 0;
+  border-bottom: 2px solid #fff;
+  transform: none;
+  border-left: 0;
+}
+.grid tbody tr.is-selected {
+  background: var(--accent-weak, var(--hover));
+}
+.grid tbody tr.is-selected:hover {
+  background: var(--accent-weak, var(--hover));
+}
+.selbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px;
+  min-height: 40px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+.selbar-count {
+  color: var(--text);
+  font-size: 13px;
+}
+.selbar-count b {
+  font-variant-numeric: tabular-nums;
+}
+.many-list,
+.many-fails {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 176px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+}
+.many-list li,
+.many-fails li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.many-list li:last-child,
+.many-fails li:last-child {
+  border-bottom: 0;
+}
+.many-name {
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.many-sub {
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.many-sum {
+  margin: 0 0 8px;
+}

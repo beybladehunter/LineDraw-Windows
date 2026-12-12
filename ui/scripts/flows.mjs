@@ -309,6 +309,113 @@ try {
     ok(noRing.length === 0, 'F8 每個鍵盤焦點都有可見的外框', noRing.map((d) => d.label).join(','));
     await page.close();
   }
+
+  // ───── F11：多選批次抽選（一次全抽） ─────
+  {
+    const { page, errors, external } = await openPage(browser, { w: 1440, h: 900, query: 'auto=0' });
+    await sleep(700);
+    const info = () =>
+      page.evaluate(() => ({
+        enabled: document.querySelectorAll('tbody .c-sel input:not(:disabled)').length,
+        disabled: document.querySelectorAll('tbody .c-sel input:disabled').length,
+        selectedRows: document.querySelectorAll('tbody tr.is-selected').length,
+        count: (document.querySelector('.selbar-count')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        headChecked: document.querySelector('thead .c-sel input')?.checked ?? false,
+        headIndeterminate: document.querySelector('thead .c-sel input')?.indeterminate ?? false,
+      }));
+    const i0 = await info();
+    ok(i0.enabled > 3, 'F11 清單有多個可勾選的活動', `${i0.enabled}`);
+    ok(i0.disabled >= 1, 'F11 已結束或已有結果的活動不能勾選', `${i0.disabled}`);
+    ok(i0.selectedRows === 0 && !/已選/.test(i0.count), 'F11 一開始沒有勾選');
+
+    const boxes = await page.$$('tbody .c-sel input:not(:disabled)');
+    await boxes[0].click();
+    await boxes[1].click();
+    const i1 = await info();
+    ok(i1.selectedRows === 2 && /已選 2 項/.test(i1.count), 'F11 逐筆勾選：已選 2 項', i1.count);
+    ok(i1.headIndeterminate && !i1.headChecked, 'F11 部分勾選時表頭是半選狀態');
+
+    await page.click('thead .c-sel input');
+    const i2 = await info();
+    ok(i2.selectedRows === i0.enabled && i2.headChecked, 'F11 表頭全選：勾起所有可抽的活動', `${i2.selectedRows}/${i0.enabled}`);
+    await page.click('thead .c-sel input');
+    ok((await info()).selectedRows === 0, 'F11 再按一次表頭就取消全選');
+
+    ok(await clickBtn(page, '選取全部可抽的', '.selbar'), 'F11 有「選取全部可抽的」按鈕');
+    const i3 = await info();
+    ok(i3.selectedRows === i0.enabled && new RegExp(`已選 ${i0.enabled} 項`).test(i3.count), 'F11 按「選取全部可抽的」後全部勾起', i3.count);
+
+    // 搜尋篩選後，被隱藏的已選項目仍計入並提示
+    await page.type('.search input', '__不存在的關鍵字__');
+    await sleep(300);
+    ok((await page.$('.selbar')) === null, 'F11 篩選到沒有結果時不顯示批次列（改顯示「沒有符合條件」）');
+    await page.click('.search input', { clickCount: 3 });
+    await page.keyboard.press('Backspace');
+    await sleep(300);
+    ok(new RegExp(`已選 ${i0.enabled} 項`).test((await info()).count), 'F11 清除篩選後原本的選取還在');
+
+    // ── 成功路徑：改選「沒有既有任務」的活動（示範資料裡 CX-09、CX-04 已有進行中的任務）
+    await clickBtn(page, '清除選取', '.selbar');
+    const n = await page.evaluate(() => {
+      let c = 0;
+      for (const tr of document.querySelectorAll('tbody tr')) {
+        const box = tr.querySelector('.c-sel input:not(:disabled)');
+        const name = tr.querySelector('.t-main')?.textContent ?? '';
+        if (box && !/CX-09|CX-04/.test(name)) {
+          box.click();
+          c++;
+        }
+      }
+      return c;
+    });
+    ok(n >= 3, 'F11 選了不含既有任務的活動', `${n}`);
+    ok(await clickBtn(page, '抽選已選項目', '.selbar'), 'F11 有「抽選已選項目」按鈕');
+    ok(await waitFor(page, (k) => document.querySelector('.dialog')?.textContent.includes(`抽選已選活動（${k}）`), 6000, n), 'F11 對話框標題顯示選取的活動數', `${n}`);
+    const listed = await page.$$eval('.many-list li', (x) => x.length);
+    ok(listed === n, 'F11 對話框列出所有已選活動', `${listed}`);
+    await page.evaluate(() => document.querySelectorAll('input[name=many-mode]')[2].click()); // 立即抽選
+    await sleep(250);
+    const picked = await page.$$eval('.dialog .pick input:checked', (x) => x.length);
+    const summary = await page.$eval('.dialog .summary', (e) => e.textContent.replace(/\s+/g, ' '));
+    const tasks = n * picked;
+    ok(new RegExp(`${n} 個活動 × ${picked} 個帳號，共 ${tasks} 項任務`).test(summary), '摘要：活動數 × 帳號數 = 任務數'.replace(/^/, 'F11 '), summary.slice(0, 50));
+    ok(await clickBtn(page, `立即抽選 ${tasks} 項`, '.dialog'), 'F11 按鈕上顯示要建立的任務數');
+    ok(await waitFor(page, (k) => document.querySelector('.toasts')?.textContent.includes(`已建立 ${k} 項任務`), 10000, tasks), 'F11 完成後提示「已建立 N 項任務」', `${tasks}`);
+    ok(await waitFor(page, () => document.querySelector('.dialog') === null, 4000), 'F11 全部成功後對話框關閉');
+    ok(await waitFor(page, (k) => document.querySelectorAll('.job').length >= k, 6000, tasks), 'F11 切到排程任務分頁並看到新建立的任務', `${await page.$$eval('.job', (x) => x.length)}`);
+    if (await page.$('.tabbar')) await clickBtn(page, '活動清單', '.tabbar'); // 寬版面左右並排，沒有分頁列
+    await sleep(300);
+    ok(!/已選/.test((await info()).count), 'F11 成功後選取已清除');
+
+    // ── 失敗路徑：先用「指定時間」排程，再對同一批活動排一次 → 全部重複，應逐一列出
+    await clickBtn(page, '選取全部可抽的', '.selbar');
+    await clickBtn(page, '抽選已選項目', '.selbar');
+    await sleep(400);
+    await page.evaluate(() => document.querySelectorAll('input[name=many-mode]')[1].click());
+    await sleep(250);
+    ok(await clickBtn(page, '建立', '.dialog'), 'F11 指定時間：建立排程');
+    await sleep(1500);
+    if (await page.$('.tabbar')) await clickBtn(page, '活動清單', '.tabbar'); // 寬版面左右並排，沒有分頁列
+    await sleep(300);
+    await clickBtn(page, '選取全部可抽的', '.selbar');
+    await clickBtn(page, '抽選已選項目', '.selbar');
+    await sleep(400);
+    await page.evaluate(() => document.querySelectorAll('input[name=many-mode]')[1].click());
+    await sleep(250);
+    await clickBtn(page, '建立', '.dialog');
+    ok(await waitFor(page, () => /批次抽選結果/.test(document.querySelector('.dialog')?.textContent ?? ''), 10000), 'F11 重複建立時顯示「批次抽選結果」');
+    const fails = await page.$$eval('.many-fails li', (x) => x.length);
+    ok(fails >= 1, 'F11 逐一列出沒有建立的活動與原因', `${fails}`);
+    ok(/沒有建立的活動仍保持勾選/.test(await page.$eval('.dialog', (e) => e.textContent)), 'F11 說明失敗的活動仍保持勾選');
+    await page.keyboard.press('Escape');
+    await sleep(300);
+    ok(/已選 \d+ 項/.test((await info()).count), 'F11 失敗的活動維持勾選，可修正後再抽');
+
+    ok(errors.length === 0, 'F11 沒有 console 錯誤', errors.join(';'));
+    ok(external.length === 0, 'F11 沒有任何對外網路請求', external.join(','));
+    await page.close();
+  }
+
 } finally {
   await browser.close();
 }
