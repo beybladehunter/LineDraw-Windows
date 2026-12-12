@@ -426,6 +426,19 @@ export async function addCustomCampaign(urlOrKey: string): Promise<Campaign> {
   return c;
 }
 
+/** 移除自訂活動（含測試活動）。移除後不會再自動加回來；已建立的任務不受影響。 */
+export async function removeCustomCampaign(c: Campaign) {
+  try {
+    await ipc.remove_custom_campaign(c.key);
+    campaignIndex.delete(c.key);
+    if (selection.value.has(c.key)) toggleSelected(c.key, false);
+    toast('ok', `已移除「${c.title}」。要再加回來，用「貼上連結」貼上它的連結或活動編號。`);
+  } catch (e) {
+    toast('error', `移除失敗：${errText(e)}`);
+  }
+  await reloadState();
+}
+
 export async function armJob(req: ArmJobRequest): Promise<Job[]> {
   const created = await ipc.arm_job(req);
   await reloadState();

@@ -1085,7 +1085,13 @@ input.dt {
   width: 76px;
 }
 .c-act {
-  width: 74px;
+  width: 112px;
+}
+.act-row {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+  align-items: center;
 }
 .t-main {
   font-weight: 550;

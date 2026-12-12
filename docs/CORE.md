@@ -91,15 +91,27 @@ drawing ⇄ retry_wait ──→ done｜gave_up｜cancelled
   檔案輸出 `<資料夾>\logs\yyyy-MM-dd.log`（Windows：`%APPDATA%\LineDraw\logs`，依本機日期分檔，保留 30 天）；匯出再遮罩一次，回傳檔案路徑。
   除了規格的事件，另有 `CATALOG`（清單同步）、`ACCOUNT`（移除帳號）、`CANCEL`（取消任務）。
 - **持久化**：每種資料一個 JSON 檔、原子寫入（暫存檔＋rename），檔案損毀時改名備份並以空資料啟動。**選 JSON 而不是 SQLite**：資料量很小、不需要查詢、免 C 編譯依賴與 Windows 檔案鎖問題。
-  `accounts.json`（含加密 token）、`settings.json`、`jobs.json`、`records.json`、`custom-campaigns.json`、`link-cache.json`、`catalog-<來源>.json`、`profiles/<帳號 id>/`（WebView 資料區）。
+  `accounts.json`（含加密 token）、`settings.json`、`jobs.json`、`records.json`、`custom-campaigns.json`、`link-cache.json`、`catalog-<來源>.json`、`flags.json`（旗標）、`profiles/<帳號 id>/`（WebView 資料區）。
 - **加密**：Windows 用 DPAPI（`CryptProtectData`，綁目前使用者）；其他平台是開發用 AES-GCM＋同資料夾金鑰檔（**不等同 DPAPI 的保護強度**，只供 macOS 預覽與測試）。
 - **清單來源**（`catalog.rs`、`catalog_ops.rs`）：Funbox HTML 與陀螺獵人 JSON，移植自 Android 的 `DrawParser`／`DrawSchedule`／`BeybladeHunterParser`（時間一律台北時區 UTC+8）。
   `Campaign.key` 是 LINE 活動編號；Funbox 的 `lin.ee` 短網址同步後在背景解析（並行 6、快取 6 小時、失敗 5 分鐘內不重試），解析完成前用 `link:<雜湊>` 暫時識別（`arm_job` 時會立刻解析）。
   來源失敗時保留上次的清單並在 `app_state().catalog.error` 與 log 報錯。兩個來源的紀錄互相隔離；手動貼上的活動屬於 `custom` 來源，在兩個來源都看得到。
 
+### 預設的 10 個測試抽選活動
+
+`testcampaigns.rs` 內建 10 筆（短網址＋活動編號，使用者提供，編號已用真實轉址確認；`tests/protocol_keys_catalog.rs::real_lin_ee_resolves_all_ten_builtin_test_campaigns` 對 `lin.ee` 做真實驗證，10/10 一致）。
+`Core::new` 載入自訂活動時：若資料夾的旗標 `flags.json`（`test_campaigns_seeded`）還沒記錄，就把這 10 筆補進自訂活動並寫下旗標；因此「第一次啟動」與「從沒有這項功能的舊版升級（資料夾已存在）」都會加入一次。
+
+- 以**自訂活動**呈現：標題「測試抽選 NN」、`store`＝「測試活動」、`note`＝原始短網址（`Campaign` 新增選填欄位 `note`）、沒有起訖時間。啟動時**不連網、不建立任務**，不會自動抽。
+- 同編號已存在（使用者自己貼過）就跳過：不重複、不覆蓋標題；舊版的自訂活動檔缺少新欄位也能讀（`serde(default)`）。
+- 使用者用新增的 IPC 指令 `remove_custom_campaign(key)` 移除後，旗標已經記著，重啟也不會加回來；已建立的任務與抽選紀錄不受影響。之後自己貼上同一個編號，就是一般的自訂活動。
+- 切換來源、重新同步（含失敗）不碰自訂活動；來源回傳了同編號的活動時只顯示一筆（自訂的優先）。
+- 查到真實標題時（預檢的 `GET`）：預設名稱的自訂活動直接換成真實標題；測試活動改成「測試抽選 NN・真實標題」，且只改一次。
+- 測試：`tests/test_campaigns.rs`（第一次加入 10 筆且啟動不連網、重啟不重複、移除後不再加回、從 1.0.0 資料夾升級不覆蓋標題、貼上同編號不重複、同步與切換來源後仍在、單獨與批次抽選與標題回填）；`CoreConfig.seed_test_campaigns` 預設開，其他測試的 harness 預設關閉以免互相干擾。
+
 ## 6. 桌面殼（src-tauri）與 Windows 專屬
 
-IPC 指令（全部是 `Core` 方法的薄包裝，錯誤序列化為 `{error:{code,message}}`）：`app_state`、`add_account_start`、`relogin`、`cancel_login`、`remove_account`、`set_source`、`refresh_catalog`、`add_custom_campaign`、`arm_job`、`cancel_job`、`get_settings`、`set_settings`、`get_logs`、`export_logs`。
+IPC 指令（全部是 `Core` 方法的薄包裝，錯誤序列化為 `{error:{code,message}}`；共 15 個）：`app_state`、`add_account_start`、`relogin`、`cancel_login`、`remove_account`、`set_source`、`refresh_catalog`、`add_custom_campaign`、`remove_custom_campaign`、`arm_job`、`cancel_job`、`get_settings`、`set_settings`、`get_logs`、`export_logs`。
 事件：`accounts_changed`、`catalog_changed`、`jobs_changed`、`log`、`login_event`、`notice`。回傳形狀見 `docs/UI.md` §7 與 `crates/linedraw-core/src/model.rs`。
 
 登入視窗（`launcher.rs`）：獨立 WebView 視窗載入授權網址；`on_navigation` 看到導向 `https://coupon.line-apps.com/liff/` 就阻止載入並把網址交給核心（驗證 `state`、換 token）；

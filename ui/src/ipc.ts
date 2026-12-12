@@ -6,6 +6,7 @@
 //      relogin({ accountId })            cancel_login({ loginId })
 //      remove_account({ accountId })     set_source({ sourceId })
 //      refresh_catalog()                 add_custom_campaign({ urlOrKey })
+//      remove_custom_campaign({ key })
 //      arm_job({ campaignKey, accountIds, mode, fireAtMs? })
 //      cancel_job({ jobId })             get_settings()
 //      set_settings({ partial })         get_logs({ sinceSeq?, limit? })

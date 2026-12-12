@@ -51,6 +51,31 @@ export function fakeKey(seedStr: string): string {
   return s;
 }
 
+/** 預設的測試抽選活動（核心端 `testcampaigns.rs` 內建 10 筆）。mock 只顯示相同的名稱與短網址，活動編號仍用 01MOCK 假編號。 */
+export const TEST_SHORT_URLS = [
+  'https://lin.ee/xENPcUT',
+  'https://lin.ee/SqIrVmW',
+  'https://lin.ee/p6ZCIu7',
+  'https://lin.ee/Pb7KZZi',
+  'https://lin.ee/V7HPOZG',
+  'https://lin.ee/qcqE87f',
+  'https://lin.ee/wPRx2xg',
+  'https://lin.ee/y3H6hk0',
+  'https://lin.ee/8xJUt0r',
+  'https://lin.ee/96fUUYg',
+];
+
+export function makeTestCampaigns(): Campaign[] {
+  return TEST_SHORT_URLS.map((url, i) => ({
+    key: fakeKey(`test-campaign-${i + 1}`),
+    title: `測試抽選 ${String(i + 1).padStart(2, '0')}`,
+    store: '測試活動',
+    note: url,
+    source: 'custom',
+    myStatus: null,
+  }));
+}
+
 export function makeFunboxCampaigns(now: number, rnd: () => number): Campaign[] {
   const out: Campaign[] = [];
   const mk = (i: number, startMs: number, endMs: number, myStatus: Campaign['myStatus'] = null) => {

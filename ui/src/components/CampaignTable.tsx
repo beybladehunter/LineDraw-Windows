@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { Icon } from '../icons';
 import { FILTERS, canDraw, matchesQuery, passesFilter, phaseOf, sortCampaigns } from '../campaign';
 import { myStatusLabel } from '../labels';
-import { app, campQuery, clearSelection, dialog, nowMs, prefs, refreshCatalog, selection, setPref, setSelected, toggleSelected } from '../store';
+import { app, campQuery, clearSelection, dialog, nowMs, prefs, refreshCatalog, removeCustomCampaign, selection, setPref, setSelected, toggleSelected } from '../store';
 import { fmtDateTime, fmtHM, fmtLong } from '../time';
 import type { Campaign } from '../types';
 import { Button, Checkbox, Chip } from '../ui';
@@ -281,8 +281,8 @@ export function CampaignTable() {
                       <div class="t-main" title={c.title}>
                         {c.product || c.title}
                       </div>
-                      <div class="sub">
-                        {c.source === 'custom' ? '自訂活動' : [c.city, c.store].filter(Boolean).join(' · ') || '—'}
+                      <div class="sub" title={c.source === 'custom' ? [c.store ?? '自訂活動', c.note, c.key].filter(Boolean).join(' · ') : undefined}>
+                        {c.source === 'custom' ? [c.store ?? '自訂活動', c.note].filter(Boolean).join(' · ') : [c.city, c.store].filter(Boolean).join(' · ') || '—'}
                       </div>
                     </td>
                     <td class="c-time num-tab">
@@ -303,9 +303,14 @@ export function CampaignTable() {
                       <ResultCell c={c} />
                     </td>
                     <td class="c-act">
-                      <Button size="sm" onClick={() => openArm(c)} disabled={p === 'ended' || noAccounts} title={p === 'ended' ? '活動已結束' : noAccounts ? '先新增 LINE 帳號' : '立即抽選或排程'}>
-                        抽選…
-                      </Button>
+                      <div class="act-row">
+                        <Button size="sm" onClick={() => openArm(c)} disabled={p === 'ended' || noAccounts} title={p === 'ended' ? '活動已結束' : noAccounts ? '先新增 LINE 帳號' : '立即抽選或排程'}>
+                          抽選…
+                        </Button>
+                        {c.source === 'custom' && (
+                          <Button size="sm" kind="quiet" icon="trash" aria-label={`移除 ${c.title}`} title="從清單移除這個活動（已建立的任務不受影響，不會再自動加回來）" onClick={() => void removeCustomCampaign(c)} />
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

@@ -416,6 +416,103 @@ try {
     await page.close();
   }
 
+  // ───── F12：預設的 10 個測試抽選活動（自訂活動） ─────
+  {
+    const { page, errors, external } = await openPage(browser, { w: 1440, h: 900, query: 'auto=0' });
+    await sleep(700);
+    const tests = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('tbody tr')]
+          .map((tr) => ({
+            title: tr.querySelector('.t-main')?.textContent.trim() ?? '',
+            sub: tr.querySelector('.sub')?.textContent.trim() ?? '',
+            time: tr.querySelector('.c-time')?.textContent.trim() ?? '',
+            state: tr.querySelector('.c-state')?.textContent.trim() ?? '',
+            enabled: !!tr.querySelector('.c-sel input:not(:disabled)'),
+            selected: tr.classList.contains('is-selected'),
+            hasDelete: !!tr.querySelector('.c-act button[aria-label^="移除"]'),
+          }))
+          .filter((r) => /^測試抽選 \d{2}$/.test(r.title)),
+      );
+    const t0 = await tests();
+    ok(t0.length === 10, 'F12 清單看得到 10 筆測試活動', `${t0.length}`);
+    ok(t0.map((r) => r.title).sort().join() === Array.from({ length: 10 }, (_, i) => `測試抽選 ${String(i + 1).padStart(2, '0')}`).join(), 'F12 標題是「測試抽選 01」…「測試抽選 10」');
+    ok(t0.every((r) => /^測試活動 · https:\/\/lin\.ee\/\w+$/.test(r.sub)), 'F12 店家欄「測試活動」、備註顯示原始短網址', t0[0]?.sub);
+    ok(t0.every((r) => /未提供時間/.test(r.time) && /自訂/.test(r.state)), 'F12 沒有起訖時間（只能立即抽或指定時間）');
+    ok(t0.every((r) => r.enabled && !r.selected), 'F12 都可以勾選，而且一開始不會自動勾起來（不會自動抽）');
+    ok(t0.every((r) => r.hasDelete), 'F12 每一列有「移除」按鈕');
+
+    await page.screenshot({ path: new URL('../../docs/screens/22-test-campaigns-1440x900-light.png', import.meta.url).pathname });
+
+    // 搜尋短網址
+    await page.type('input[type=search]', 'xENPcUT');
+    await sleep(250);
+    const found = (await tests()).map((r) => r.title);
+    ok(found.length === 1 && found[0] === '測試抽選 01', 'F12 用短網址搜尋找得到對應的測試活動', found.join());
+    await page.$eval('input[type=search]', (e) => {
+      e.value = '';
+      e.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await sleep(250);
+
+    // 逐筆勾選
+    let clicked = 0;
+    for (const tr of await page.$$('tbody tr')) {
+      const name = await tr.$eval('.t-main', (e) => e.textContent.trim());
+      if (name === '測試抽選 03' || name === '測試抽選 07') {
+        await (await tr.$('.c-sel input')).click();
+        clicked++;
+      }
+    }
+    const t1 = await tests();
+    ok(clicked === 2 && t1.filter((r) => r.selected).map((r) => r.title).join() === '測試抽選 03,測試抽選 07', 'F12 可逐筆勾選測試活動', t1.filter((r) => r.selected).map((r) => r.title).join());
+
+    // 「選取全部可抽的」包含它們（這顆按鈕只在沒有勾選時出現，先清掉選取）
+    await clickBtn(page, '清除選取', '.selbar');
+    await sleep(200);
+    ok(await clickBtn(page, '選取全部可抽的', '.selbar'), 'F12 有「選取全部可抽的」按鈕');
+    await sleep(250);
+    const t2 = await tests();
+    ok(t2.every((r) => r.selected), 'F12 「選取全部可抽的」包含全部 10 個測試活動', `${t2.filter((r) => r.selected).length}/10`);
+
+    // 批次抽選：只選 3 個測試活動 → 對話框列出 → 立即抽選
+    await clickBtn(page, '清除選取', '.selbar');
+    for (const tr of await page.$$('tbody tr')) {
+      const name = await tr.$eval('.t-main', (e) => e.textContent.trim());
+      if (['測試抽選 01', '測試抽選 02', '測試抽選 10'].includes(name)) await (await tr.$('.c-sel input')).click();
+    }
+    ok(await clickBtn(page, '抽選已選項目', '.selbar'), 'F12 對測試活動按「抽選已選項目」');
+    ok(await waitFor(page, () => document.querySelector('.dialog')?.textContent.includes('抽選已選活動（3）'), 6000), 'F12 對話框標題顯示 3 個活動');
+    const listed = await page.$$eval('.many-list li', (x) => x.map((e) => e.textContent.replace(/\s+/g, ' ')));
+    ok(listed.length === 3 && listed.every((t) => /測試抽選/.test(t)), 'F12 對話框列出 3 個測試活動', listed.join(' | ').slice(0, 80));
+    await page.evaluate(() => document.querySelectorAll('input[name=many-mode]')[2].click()); // 立即抽選
+    await sleep(250);
+    const picked = await page.$$eval('.dialog .pick input:checked', (x) => x.length);
+    const tasks = 3 * picked;
+    ok(await clickBtn(page, `立即抽選 ${tasks} 項`, '.dialog'), 'F12 批次抽選和一般活動相同', `${tasks} 項`);
+    ok(await waitFor(page, (k) => document.querySelector('.toasts')?.textContent.includes(`已建立 ${k} 項任務`), 10000, tasks), 'F12 完成後提示「已建立 N 項任務」', `${tasks}`);
+    if (await page.$('.tabbar')) await clickBtn(page, '活動清單', '.tabbar');
+    await sleep(300);
+
+    // 從清單拿掉一筆：消失、提示可用「貼上連結」加回
+    const before = (await tests()).length;
+    const target = await page.evaluateHandle(() => [...document.querySelectorAll('tbody tr')].find((tr) => tr.querySelector('.t-main')?.textContent.trim() === '測試抽選 05'));
+    await (await target.asElement().$('.c-act button[aria-label^="移除"]')).click();
+    ok(await waitFor(page, () => /已移除「測試抽選 05」/.test(document.querySelector('.toasts')?.textContent ?? ''), 4000), 'F12 按「移除」後提示已移除');
+    await sleep(300);
+    const t3 = await tests();
+    ok(t3.length === before - 1 && !t3.some((r) => r.title === '測試抽選 05'), 'F12 被移除的測試活動從清單消失', `${before} → ${t3.length}`);
+
+    // 同步清單不會讓測試活動消失
+    ok(await clickBtn(page, '同步'), 'F12 按「同步」');
+    await sleep(1800);
+    ok((await tests()).length === before - 1, 'F12 同步清單後測試活動仍在', `${(await tests()).length}`);
+
+    ok(errors.length === 0, 'F12 沒有 console 錯誤', errors.join(';'));
+    ok(external.length === 0, 'F12 沒有任何對外網路請求', external.join(','));
+    await page.close();
+  }
+
 } finally {
   await browser.close();
 }

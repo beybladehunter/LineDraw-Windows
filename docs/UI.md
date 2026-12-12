@@ -182,6 +182,7 @@ ui/scripts/
 - **`app_state()`** 回傳 `{accounts, campaigns, jobs, settings, sources?, catalog?, clockOffsetMs?, maxAccounts?, notices?}`；`catalog = {lastSyncMs?, syncing?, error?: {code,message}|null}`；`maxAccounts` 為 null/缺省代表不限；`notices` 只放「目前有效」的提醒（UI 不會依時間自動隱藏它們）。
 - **`login_event`** payload：`{loginId, phase: opened|exchanging|ok|fail|cancelled|sub_mismatch, accountId?, displayName?, message?}`。
 - **`export_logs()`** 回傳 `{path?}` 或 `{text?, filename?}`（也接受單純字串當作 path）。
+- **自訂活動（含預設的 10 個測試抽選活動）**：`Campaign.source === 'custom'`；選填欄位 `note`（備註，測試活動為原始短網址）、`store`（測試活動為「測試活動」）。新增指令 `remove_custom_campaign({key})`（列尾垃圾桶按鈕）；移除後核心不會再自動加回。mock 在一般情境也預載這 10 筆（`hunter-empty` 情境模擬「使用者已移除」，或加 `&tests=0`）。
 - **Job 選填欄位**：`reloginAfterMs`、`message`、`mode`；`result` 接受 `WON`／`LOST`／`REVIEW`／`ALREADY:WON` 等。
 - **`pictureUrl` 不載入**：載入 LINE 的圖片網址會是從畫面對外的網路請求，與「UI 不得有任何外部網路請求」衝突。畫面一律用姓名首字頭像。若核心日後把圖片轉成 `data:` URL 傳進來，`Account.pictureUrl` 可以直接接上（`img-src data:`）。
 - **時間**：全部用本機時區顯示。

@@ -38,6 +38,7 @@ export function createTauriIpc(): Ipc {
     set_source: (sourceId) => call<void>('set_source', { sourceId }),
     refresh_catalog: () => call<void>('refresh_catalog'),
     add_custom_campaign: (urlOrKey) => call<Campaign>('add_custom_campaign', { urlOrKey }),
+    remove_custom_campaign: (key) => call<void>('remove_custom_campaign', { key }),
     arm_job: (req: ArmJobRequest) =>
       call<Job[]>('arm_job', {
         campaignKey: req.campaignKey,

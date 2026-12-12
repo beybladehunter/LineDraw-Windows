@@ -23,6 +23,8 @@ export interface Campaign {
   startMs?: number;
   endMs?: number;
   source: string;
+  /** 備註（例如測試活動的原始短網址）；一般活動沒有 */
+  note?: string;
   myStatus?: MyStatus;
   /** 契約外：accountId → 該帳號的結果 */
   statusByAccount?: Record<string, MyStatus>;
@@ -198,6 +200,8 @@ export interface Ipc {
   set_source(sourceId: string): Promise<void>;
   refresh_catalog(): Promise<void>;
   add_custom_campaign(urlOrKey: string): Promise<Campaign>;
+  /** 移除自訂活動（含預設的測試活動）。移除後不會再自動加回來。 */
+  remove_custom_campaign(key: string): Promise<void>;
   arm_job(req: ArmJobRequest): Promise<Job[]>;
   cancel_job(jobId: string): Promise<void>;
   get_settings(): Promise<Settings>;

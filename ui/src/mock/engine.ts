@@ -19,7 +19,7 @@ import type {
   Settings,
 } from '../types';
 import { fmtClock, fmtDur, fmtFileStamp, fmtHM } from '../time';
-import { NAME_POOL, fakeKey, makeFunboxCampaigns, makeHunterCampaigns, mulberry32 } from './data';
+import { NAME_POOL, fakeKey, makeFunboxCampaigns, makeHunterCampaigns, makeTestCampaigns, mulberry32 } from './data';
 
 const SEC = 1000;
 const MIN = 60_000;
@@ -615,6 +615,8 @@ export function createMockIpc(): Ipc {
       return;
     }
     const nowReal = Date.now();
+    // 核心端第一次啟動／升級時會加入 10 個測試抽選活動（自訂活動）。hunter-empty 情境模擬「使用者已刪除」，也可用 &tests=0 關閉。
+    if (name !== 'hunter-empty' && qs.get('tests') !== '0') custom = makeTestCampaigns();
     funbox = makeFunboxCampaigns(nowReal, rnd);
     hunter = name === 'hunter-empty' ? [] : makeHunterCampaigns(nowReal);
     catalog = { funbox: { lastSyncMs: nowReal - 8 * MIN }, hunter: { lastSyncMs: nowReal - 8 * MIN } };
@@ -808,6 +810,11 @@ export function createMockIpc(): Ipc {
       custom.unshift(c);
       pushCatalog();
       return { ...c };
+    },
+    async remove_custom_campaign(key) {
+      if (!custom.some((c) => c.key === key)) throw new IpcError('campaign_not_found', '找不到這筆自訂活動（只能移除貼上新增的活動與測試活動）');
+      custom = custom.filter((c) => c.key !== key);
+      pushCatalog();
     },
     async arm_job(req) {
       await sleep(60);

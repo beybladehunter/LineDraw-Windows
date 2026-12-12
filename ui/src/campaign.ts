@@ -36,7 +36,7 @@ export function canDraw(c: Campaign, now: number): boolean {
 
 export function matchesQuery(c: Campaign, q: string): boolean {
   if (!q) return true;
-  const hay = `${c.title} ${c.city ?? ''} ${c.store ?? ''} ${c.product ?? ''} ${c.key}`.toLowerCase();
+  const hay = `${c.title} ${c.city ?? ''} ${c.store ?? ''} ${c.product ?? ''} ${c.note ?? ''} ${c.key}`.toLowerCase();
   return q
     .toLowerCase()
     .split(/\s+/)
