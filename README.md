@@ -1,10 +1,20 @@
 # LineDraw Windows
 
 用自己的 LINE 帳號，在 Windows 電腦上自動參加 Funbox／陀螺獵人清單裡的 LINE 優惠券抽選。
-Rust（核心與桌面殼）＋ Tauri 2（WebView2）＋ TypeScript 前端。
+Rust（核心與桌面殼）＋ Tauri 2（WebView2）＋ TypeScript 前端。**單一執行檔，不用安裝。**
 
-> **狀態：私有開發中，尚未在 Windows 實機驗證。** 日後打算開源，授權待定（目前不附 LICENSE）。
+> **版本 1.0.0。** 維護者已在 Windows 實機確認可以登入 LINE 並完成抽選。私有倉庫，日後打算開源，授權待定（目前不附 LICENSE）。
 > 程式碼與測試不含任何機密；所有真實 LINE 登入與抽選都需要你本人操作。
+
+## 下載與執行
+
+1. 到本倉庫的 [Releases](../../releases) 下載 `LineDraw-X.Y.Z-windows-x64.exe`（旁邊的 `.sha256` 是雜湊檔，可用來核對）。
+2. **直接雙擊執行，不需要安裝。** 想放哪裡都行；要換電腦就把 exe 複製過去。
+3. 第一次執行時 Windows SmartScreen 可能顯示「Windows 已保護您的電腦」：這個執行檔**沒有程式碼簽章**，請按「其他資訊」→「仍要執行」。
+4. 需要 **Microsoft Edge WebView2 執行階段**：Windows 11 與大多數更新過的 Windows 10 已內建。若啟動時提示缺少 WebView2，到 Microsoft 官方網站下載「Evergreen」安裝程式安裝即可。
+5. 執行檔本身不依賴 Visual C++ 可轉散發套件（C 執行階段已靜態連結），在沒裝過任何開發環境的電腦上就能開。
+
+資料位置：`%APPDATA%\LineDraw`（設定、已加密的授權、抽選紀錄、每個帳號各自的登入資料夾與 `logs\`）。要完整移除：關閉程式後刪除 exe 與這個資料夾，WebView2 的快取通常在 `%LOCALAPPDATA%\com.linedraw.windows`，可一併刪除。
 
 ## 本次大改（這個專案的出發點）
 
@@ -24,13 +34,19 @@ LineDraw 的其他平台（Android、iOS）原本都是**操作 LINE App 的畫�
   - **定時抽選前**（預設 15 分鐘，可調）會提醒你重新登入；開火前 90 秒預檢，仍沒有有效授權的帳號會**被略過並通知你**，不會悄悄丟掉。
   - **重試進行中授權到期**：立刻停止對該帳號送出請求，任務轉為「暫停・需重新登入」並保留已用次數；**用同一個 LINE 帳號**重新登入後會自動接續（登入成不同帳號會被拒絕）。
 - **電腦必須開機且不睡眠。** 排程啟動後程式會阻止系統睡眠，並縮到系統匣；但關機、登出、系統匣選「結束」都不會開火。
-- 電腦時間以 LINE 伺服器回應的 `Date` 標頭校正（1 秒精度），所以第一次請求固定在預定時間之後 0.5 秒送出（安全偏移：時鐘校正只有 1 秒精度，寧可晚半秒，也不要比活動開始時間早送；立即抽不受影響）。實際行為請用你的測試活動確認。
+- 電腦時間以 LINE 伺服器回應的 `Date` 標頭校正（1 秒精度），所以定時抽選的第一次請求固定在預定時間之後 0.5 秒送出（安全偏移：寧可晚半秒，也不要比活動開始時間早送；立即抽不受影響）。
+- 不保證抽中，也不保證每次都能抽成功；使用自動化工具是否符合活動規則，由你自行判斷與承擔。LINE 隨時可能改變登入或 API，本工具沒有官方保證。
 
 ## 功能
 
+- **一次全抽**：活動清單每一列有勾選框，表頭可全選，「選取全部可抽的」一鍵勾起所有還沒結束、也還沒有結果的活動（已結束或已有結果的活動不能勾選）。選好後按「抽選已選項目」，選時間模式與帳號，**每個活動 × 每個帳號各建立一項任務**：
+  - 「各活動開始時」：尚未開始的活動在各自的開始時間抽；已開始或沒有開始時間的活動立即抽。
+  - 「指定時間」：全部活動同一個時間。「立即抽選」：全部現在就送出。
+  - 同一帳號的多個活動依序進行，不同帳號同時進行（上限 5 個同時請求）。
+  - 某個活動建立失敗（例如已有進行中的任務、已結束）不會影響其他活動，結果逐一列出，失敗的活動維持勾選，處理後可再抽一次。
 - **帳號**：數量不限。每個帳號有獨立的 WebView2 資料夾（cookie 隔離）；左側帳號列顯示授權剩餘倒數與狀態。
 - **清單來源**：Funbox 原站或陀螺獵人可切換；也可貼上 `lin.ee`／`liff.line.me` 連結或活動編號手動新增。
-- **抽選**：立即抽、活動開始時、指定時間；不同帳號並行（上限 5 個同時請求），同一帳號依序。已有結果的活動不會重複送出。
+- **抽選**：單一活動也可以「抽選…」（立即、活動開始時、指定時間）。已有結果的活動不會重複送出。
 - **自動重試**（主畫面「抽選設定」列，看得到也能改）：預設**開**、間隔 **3 秒**、最多嘗試 **30 次（含第一次）**。
   遇到 503／502／504／網路錯誤才重試；401 會停下並要求重新登入；其他錯誤直接終止並顯示原始回應。
 - **抽選 Log**：畫面下方常駐，等寬字體、毫秒時間、依事件上色；可依類型、等級、帳號篩選，可搜尋、暫停捲動、匯出；同時寫入 `%APPDATA%\LineDraw\logs\yyyy-MM-dd.log`。Token 與 cookie 一律遮罩。
@@ -46,10 +62,16 @@ npm --prefix ui install           # 前端
 cargo test -p linedraw-core -p linedraw-platform     # 核心測試（macOS／Windows 皆可）
 LINEDRAW_MOCK=1 npx tauri dev     # 模擬模式：本機假 LINE，不需要真實帳號就能操作整個 App
 npm --prefix ui run build         # 前端打包 → ui/dist
+npx tauri build --no-bundle       # 在 Windows 上產出單一執行檔 target/release/linedraw-app.exe
 ```
 
 - `ui/` 也能在一般瀏覽器開（`npm --prefix ui run dev`），沒有 Tauri 時自動切到內建的假資料。
-- 安裝檔由 `.github/workflows/windows-build.yml`（`windows-latest`）產生；2026-12-12 已在 GitHub 上執行成功：產出 NSIS 安裝檔（`.exe`）與 MSI，放在該次執行的 artifact `LineDraw-windows-installers`（保存 90 天）。**安裝檔沒有程式碼簽章**，Windows SmartScreen 會顯示警告。CI 只跑測試與打包，不會啟動程式。
+- **打包與發佈**由 `.github/workflows/windows-build.yml`（`windows-latest`）負責，只產出單一的 `LineDraw.exe`，不產生安裝檔：
+  1. 跑核心測試（在真實 Windows 上，測試用的加密保存走真實 DPAPI）。
+  2. `tauri build --no-bundle` 打包；`.cargo/config.toml` 把 C 執行階段靜態連結進去。
+  3. 用 `dumpbin` 檢查相依的 DLL，**不得依賴 VC++ 可轉散發套件**，否則失敗。
+  4. 在乾淨的 runner 上真的啟動一次（模擬模式）：確認不會一啟動就崩潰、模擬伺服器有在監聽，並截圖存為 artifact。
+  5. 手動執行（Actions → windows-build → Run workflow）只產生 artifact；**推送 `v*` tag**（例如 `v1.0.1`）則會再用 `docs/releases/<tag>.md` 當說明建立 GitHub release，附上 `LineDraw-X.Y.Z-windows-x64.exe` 與 `.sha256`。發佈新版前請先寫好該版的說明檔。
 
 ### 結構
 
@@ -61,19 +83,27 @@ npm --prefix ui run build         # 前端打包 → ui/dist
 | `ui/` | Preact＋TypeScript 前端；不載入任何外部資源，只用系統字型 |
 | `docs/CORE.md` | 核心與桌面殼說明、與規格差異、實測發現 |
 | `docs/UI.md` | 設計說明與畫面清單；截圖在 `docs/screens/` |
-| `docs/validation/` | 驗證紀錄、`tauri dev` 截圖、**`MANUAL_ACCEPTANCE.md`（Windows 實機驗收清單）** |
+| `docs/releases/` | 每個版本的 release 說明（推 tag 時由 workflow 使用） |
+| `docs/validation/` | 驗證紀錄、截圖（含 Windows runner 上的啟動截圖）、**`MANUAL_ACCEPTANCE.md`（Windows 實機驗收清單）** |
 
 ## 驗證狀態（誠實版）
 
-**已驗證（macOS）**
+**維護者實機（Windows）**
+- 已確認可以登入 LINE 並完成抽選；也因此 WebView2 登入視窗、導覽攔截、DPAPI 加密保存這條主流程是通的。
+
+**GitHub Actions（`windows-latest`，真實 Windows 11）**
+- 核心測試 89 項全過，其中測試用的加密保存走的是**真實 DPAPI**。
+- 單一執行檔約 12 MB，相依的 DLL 只有 Windows 系統內建的，沒有 VC++ 執行階段。
+- 在乾淨的 runner 上**真的啟動**（模擬模式）：程式存活、模擬伺服器在監聽、畫面正常渲染（截圖：[`docs/validation/windows-ci-smoke-1024x768.png`](docs/validation/windows-ci-smoke-1024x768.png)）。
+
+**macOS 開發環境**
 - 核心與平台層測試 90 項全過：假時鐘與記憶體內假 LINE、真實 HTTP 對本機假伺服器、協定／活動編號／來源解析。
+- UI 流程測試 86 項全過（含 28 項批次抽選：勾選、全選半選、成功建立、全部失敗時逐一列出、失敗的維持勾選）；對比度檢查 2430 段文字 0 不合格。
 - 4 筆測試短網址真實解析出正確活動編號；Funbox 真實抓取並解析成功；陀螺獵人 API 結構正確（它只回傳尚未結束的活動，沒有進行中活動時為空是正常的）。
-- `tauri dev`（真實 Tauri 視窗與 WKWebView 登入視窗，搭配本機假 LINE）：同步、登入、503 重試、授權即將到期、到期暫停、重新登入後接續、中籤都走過，截圖在 `docs/validation/`。
-- **GitHub Actions（`windows-latest`，真實 Windows）**：核心測試 89 項全過，其中測試用的加密保存走的是**真實 DPAPI**；Tauri 桌面殼在 Windows 上編譯成功並打包出安裝檔。（第一次執行曾因測試輔助程式引用了非 Windows 專屬的型別而無法編譯，已修正。）
 - 實測發現並修正：空 body 的 POST 若不帶 `Content-Length: 0`，LINE 前面的 Akamai 會回 411，正式環境將完全無法抽選。
 
-**未驗證（只有你能在 Windows 上做）**
-- WebView2 的登入視窗、導覽攔截、每帳號資料夾隔離。
-- 阻止睡眠、系統通知、系統匣與關閉縮到系統匣、單一執行個體（只通過編譯，沒有實際執行過）。
-- 安裝檔的實際安裝與啟動（CI 只測試與打包，沒有啟動程式）。
-- **真實 LINE 登入與真實抽選**：請照 [`docs/validation/MANUAL_ACCEPTANCE.md`](docs/validation/MANUAL_ACCEPTANCE.md)，先做 A 區（模擬模式），再做 B 區（真實 LINE，用你自己的測試活動）。
+**尚未個別驗證**
+- 阻止睡眠、系統通知、系統匣與關閉縮到系統匣、單一執行個體（只通過編譯與啟動，沒有針對行為逐項驗證）。
+- 多個帳號各自的 WebView2 資料夾是否確實互不干擾（實機是否用過多個帳號請維護者補充）。
+- 批次抽選在**真實 LINE** 上的行為（只在模擬模式驗證過）。
+- 請照 [`docs/validation/MANUAL_ACCEPTANCE.md`](docs/validation/MANUAL_ACCEPTANCE.md) 補完：先做 A 區（模擬模式），再做 B 區（真實 LINE，用你自己的測試活動）。

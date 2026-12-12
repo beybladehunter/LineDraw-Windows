@@ -113,7 +113,7 @@ IPC 指令（全部是 `Core` 方法的薄包裝，錯誤序列化為 `{error:{c
 | WebView2 導覽攔截 | `on_navigation`（WebView2 `NavigationStarting`；伺服器轉址也會觸發） | **未驗證**（macOS 的 WKWebView 已驗證） |
 | toast | `tauri-plugin-notification`（Windows 開發版未安裝時會以其他身分顯示） | 只驗證了編譯；macOS 通知中心未實測 |
 | 系統匣、關閉視窗縮到系統匣、單一執行個體 | Tauri 內建 tray、`CloseRequested` 攔截、`tauri-plugin-single-instance` | 只驗證了編譯與啟動 |
-| 安裝檔 | `.github/workflows/windows-build.yml`（windows-latest；NSIS＋MSI） | 2026-12-12 在 GitHub Actions 執行成功並產出安裝檔；沒有程式碼簽章；CI 沒有啟動程式 |
+| 單一執行檔 | `.github/workflows/windows-build.yml`（windows-latest；`tauri build --no-bundle`，不產生安裝檔） | 2026-12-12 在 GitHub Actions 執行成功：約 12 MB 的 `LineDraw.exe`，CRT 靜態連結（`.cargo/config.toml`），`dumpbin` 確認沒有 VC++ 執行階段相依，並在 runner 上真的啟動（模擬模式）、截圖存證；**沒有程式碼簽章** |
 
 `cargo check -p linedraw-app --target x86_64-pc-windows-msvc` 在 macOS 上做不到（`tauri-winres` 需要 Windows 的資源編譯器）；殼本身在 GitHub Actions 的 Windows 上已編譯成功（`tauri build`）。
 
