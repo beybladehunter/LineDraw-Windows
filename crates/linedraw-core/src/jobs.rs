@@ -661,7 +661,11 @@ impl Inner {
                 self.log(self.lb(
                     LogBuilder::info(
                         "FIRE",
-                        format!("開火（預定 {}，距預定時間 {:+} ms，與伺服器時鐘差 {:+} ms）", fmt_hms(rec.job.fire_at_ms), now - rec.job.fire_at_ms, off),
+                        if rec.job.mode == JobMode::Now {
+                            format!("開火（立即抽；從按下到送出 {} ms，與伺服器時鐘差 {:+} ms）", now - rec.job.fire_at_ms, off)
+                        } else {
+                            format!("開火（預定 {}，距預定時間 {:+} ms，與伺服器時鐘差 {:+} ms）", fmt_hms(rec.job.fire_at_ms), now - rec.job.fire_at_ms, off)
+                        },
                     ),
                     &rec,
                 ));

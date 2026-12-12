@@ -6,6 +6,7 @@
 //! 都標註「待 Windows 實機驗收」；在 macOS 上有可測試的替代（金鑰檔加密、只記錄的睡眠阻止、macOS 通知中心與選單列圖示）。
 
 mod commands;
+mod devharness;
 mod launcher;
 mod mock;
 
@@ -140,6 +141,7 @@ pub fn run() {
             }
             #[cfg(desktop)]
             setup_tray(&handle, core.clone())?;
+            devharness::start(handle.clone());
             // 啟動時背景同步一次清單（先顯示上次保存的清單；失敗會保留舊清單並在畫面上報錯）
             let c = core.clone();
             tauri::async_runtime::spawn(async move {
@@ -176,6 +178,7 @@ pub fn run() {
             commands::set_settings,
             commands::get_logs,
             commands::export_logs,
+            devharness::dev_report,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
