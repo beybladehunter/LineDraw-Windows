@@ -45,7 +45,7 @@ waiting ─(授權撐不到 T+60s)→ waiting_login ─(重新登入)→ waiting
    ▼  T−90s
 preflight ── 無有效授權 → skipped_needs_login（橫幅＋toast，不得靜默丟棄）
    │         GET 活動狀態（校正時鐘、暖連線）；已有結果 → done（ALREADY:…，不送 POST，B8）
-   ▼  T（以校正後時間準點，最後 25ms 忙等）
+   ▼  T + 0.5 秒（以校正後時間；安全偏移，最後 25ms 忙等）
 drawing ⇄ retry_wait ──→ done｜gave_up｜cancelled
    │   401 或授權到期 → paused_login（保留已用次數）──重新登入（sub 必須相同）→ 自動接續
 ```
@@ -80,7 +80,8 @@ drawing ⇄ retry_wait ──→ done｜gave_up｜cancelled
 否則取區間中點。偏差超過 2 秒：畫面警示（`clockSkewWarning`）、`CLOCK_SKEW` log 與橫幅。
 
 準點開火：`sleep_until` 以不超過 1 秒的區段睡（每段重讀時鐘，系統休眠／時鐘跳動可自我修正），最後 25ms 內以 `yield_now` 忙等。
-**實測（macOS、真實 reqwest 打本機 TCP 假伺服器）：第一次 POST 落在預定時間 T+1~2ms**（`e2e_scheduled_first_post_lands_on_t_within_a_few_ms`，兩個帳號並行）。
+第一次 POST 固定在預定時間之後 `FIRE_BIAS_MS`（500ms）送出：時鐘校正只有 1 秒精度，寧可晚半秒，也不要比活動開始時間早送（立即抽不受影響）。
+**實測（macOS、真實 reqwest 打本機 TCP 假伺服器）：第一次 POST 落在 T+500ms 之後 1~2ms**（`e2e_scheduled_first_post_lands_on_t_plus_fire_bias`，兩個帳號並行）。
 抓到的相關問題：jobs／records 每次更新都 fsync 會在開火時刻多花約 20ms，所以 `JsonFile::save` 不 fsync，只有帳號與設定用 `save_durable`。
 本機時鐘若真的偏很多，精度受 `Date` 的 ±0.5 秒量化限制（`tests/flows.rs::clock_skew_is_estimated_from_date_header_and_warned_over_2s`）。
 

@@ -2,7 +2,7 @@
 
 mod support;
 
-use linedraw_core::core::ArmRequest;
+use linedraw_core::core::{ArmRequest, FIRE_BIAS_MS};
 use linedraw_core::model::*;
 use linedraw_core::testing::demo;
 use linedraw_core::testing::Step;
@@ -523,13 +523,13 @@ async fn b3_relogin_before_fire_time_returns_to_waiting_and_fires_exactly_at_t()
     assert!(h.job(&job.id).relogin_after_ms.is_none());
     let done = h.wait_done(&job.id, secs(20 * 60)).await;
     assert_eq!(done.result.as_deref(), Some("WON"));
-    // 預檢在 T−90s，第一次 POST 在 T
+    // 預檢在 T−90s，第一次 POST 在 T + 安全偏移（FIRE_BIAS_MS）
     let gets: Vec<i64> = h.fake.requests().iter().filter(|r| r.req.method == "GET" && r.req.path.ends_with(&key)).map(|r| r.at_ms).collect();
     assert_eq!(gets.len(), 1);
     assert!((gets[0] - (t - 90_000)).abs() <= 1500, "預檢時間 {}", gets[0] - (t - 90_000));
     let posts = post_times(&h, &key);
     assert_eq!(posts.len(), 1);
-    assert!((posts[0] - t).abs() <= 5, "第一次 POST 應在 T，差 {} ms", posts[0] - t);
+    assert!((posts[0] - (t + FIRE_BIAS_MS)).abs() <= 5, "第一次 POST 應在 T+{FIRE_BIAS_MS}ms，差 {} ms", posts[0] - t - FIRE_BIAS_MS);
     let ev = h.log_events();
     let pos = |e: &str| ev.iter().position(|x| x == e).unwrap();
     assert!(pos("ARMED") < pos("PREFLIGHT") && pos("PREFLIGHT") < pos("FIRE") && pos("FIRE") < pos("RESULT_WON"));
@@ -547,7 +547,7 @@ async fn b3_valid_token_schedule_is_waiting_without_any_banner() {
     assert!(notices_of(&h, NoticeKind::ReloginNeeded).is_empty());
     let done = h.wait_done(&job.id, secs(40 * 60)).await;
     assert_eq!(done.state, JobState::Done);
-    assert!((post_times(&h, &key)[0] - t).abs() <= 5);
+    assert!((post_times(&h, &key)[0] - (t + FIRE_BIAS_MS)).abs() <= 5);
     assert!(notices_of(&h, NoticeKind::ReloginNeeded).is_empty());
 }
 
@@ -580,7 +580,7 @@ async fn preflight_transient_failure_is_retried_before_fire_time() {
     let done = h.wait_done(&job.id, secs(10 * 60)).await;
     assert_eq!(done.result.as_deref(), Some("WON"));
     assert_eq!(h.fake.count("GET", &format!("/{key}")), 3);
-    assert!((post_times(&h, &key)[0] - t).abs() <= 5);
+    assert!((post_times(&h, &key)[0] - (t + FIRE_BIAS_MS)).abs() <= 5);
     assert_eq!(h.sink.logs().iter().filter(|l| l.event == "PREFLIGHT" && l.level == LogLevel::Warn).count(), 2);
 }
 
@@ -622,7 +622,7 @@ async fn b9_campaign_time_rules() {
     assert_eq!(h.posts(&c1.key), 0, "開始前不抽");
     let done = h.wait_done(&job.id, secs(300)).await;
     assert_eq!(done.result.as_deref(), Some("WON"));
-    assert!((post_times(&h, &c1.key)[0] - c1.start_ms.unwrap()).abs() <= 5);
+    assert!((post_times(&h, &c1.key)[0] - (c1.start_ms.unwrap() + FIRE_BIAS_MS)).abs() <= 5);
     // 立即抽可以在開始前抽（index 1 還沒開始）
     let c2 = &cs[1];
     let job = h.core.arm_job(arm_req(&c2.key, &[&acct], JobMode::Now, None)).await.unwrap().remove(0);
@@ -746,7 +746,7 @@ async fn schedule_survives_restart_and_fires_on_time() {
     assert!(h.log_events().contains(&"RESUMED".to_string()));
     let done = h.wait_done(&job.id, secs(15 * 60)).await;
     assert_eq!(done.result.as_deref(), Some("WON"));
-    assert!((post_times(&h, &key)[0] - t).abs() <= 5);
+    assert!((post_times(&h, &key)[0] - (t + FIRE_BIAS_MS)).abs() <= 5);
     assert_eq!(h.posts(&key), 1);
 }
 

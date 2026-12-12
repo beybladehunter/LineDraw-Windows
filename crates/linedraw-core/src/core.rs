@@ -27,6 +27,10 @@ use tokio_util::sync::CancellationToken;
 pub const PREFLIGHT_LEAD_MS: i64 = 90_000;
 /// 授權要涵蓋開火時間再加這段緩衝（規格 §4 B3）
 pub const AUTH_BUFFER_MS: i64 = 60_000;
+/// 定時抽選的第一次請求在「預定時間 + 這個值」才送出（立即抽不受影響）。
+/// 時鐘靠 LINE 回應的 Date 標頭校正，精度只有 1 秒；寧可晚半秒，也不要比活動開始時間早送。
+/// 顯示的預定時間、授權覆蓋判斷、預檢時間都仍以預定時間計算。
+pub const FIRE_BIAS_MS: i64 = 500;
 /// 同一次抽選不同帳號並行上限（規格 §5）
 pub const MAX_PARALLEL: usize = 5;
 
@@ -42,6 +46,8 @@ pub struct CoreConfig {
     pub max_parallel: usize,
     pub preflight_lead_ms: i64,
     pub auth_buffer_ms: i64,
+    /// 定時抽選第一次請求相對預定時間的安全偏移（毫秒），預設 [`FIRE_BIAS_MS`]
+    pub fire_bias_ms: i64,
     pub ticker_interval: Duration,
     pub resolve_concurrency: usize,
 }
@@ -57,6 +63,7 @@ impl CoreConfig {
             max_parallel: MAX_PARALLEL,
             preflight_lead_ms: PREFLIGHT_LEAD_MS,
             auth_buffer_ms: AUTH_BUFFER_MS,
+            fire_bias_ms: FIRE_BIAS_MS,
             ticker_interval: Duration::from_secs(1),
             resolve_concurrency: 6,
         }

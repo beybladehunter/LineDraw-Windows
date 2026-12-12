@@ -650,8 +650,9 @@ impl Inner {
             let Some(rec) = self.job(&id) else { return };
             if !rec.fired {
                 if rec.job.mode != JobMode::Now {
-                    // 以單調時鐘等到 T（用校正後的時間），第一次 POST 在 T 時刻送出
-                    if !self.sync.sleep_until(rec.job.fire_at_ms, &cancel).await {
+                    // 以單調時鐘等到 T + 安全偏移（用校正後的時間）才送出第一次 POST：
+                    // 時鐘校正只有 1 秒精度，寧可晚半秒，也不要比活動開始時間早送
+                    if !self.sync.sleep_until(rec.job.fire_at_ms + self.cfg.fire_bias_ms, &cancel).await {
                         return;
                     }
                 }
@@ -664,7 +665,7 @@ impl Inner {
                         if rec.job.mode == JobMode::Now {
                             format!("開火（立即抽；從按下到送出 {} ms，與伺服器時鐘差 {:+} ms）", now - rec.job.fire_at_ms, off)
                         } else {
-                            format!("開火（預定 {}，距預定時間 {:+} ms，與伺服器時鐘差 {:+} ms）", fmt_hms(rec.job.fire_at_ms), now - rec.job.fire_at_ms, off)
+                            format!("開火（預定 {}，距預定時間 {:+} ms，含 +{} ms 安全偏移，與伺服器時鐘差 {:+} ms）", fmt_hms(rec.job.fire_at_ms), now - rec.job.fire_at_ms, self.cfg.fire_bias_ms, off)
                         },
                     ),
                     &rec,

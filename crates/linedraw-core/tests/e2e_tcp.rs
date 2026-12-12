@@ -3,7 +3,7 @@
 
 mod support;
 
-use linedraw_core::core::ArmRequest;
+use linedraw_core::core::{ArmRequest, FIRE_BIAS_MS};
 use linedraw_core::model::*;
 use linedraw_core::testing::demo;
 use linedraw_core::testing::Step;
@@ -138,7 +138,7 @@ async fn e2e_clock_skew_from_real_date_header() {
 }
 
 #[tokio::test]
-async fn e2e_scheduled_first_post_lands_on_t_within_a_few_ms() {
+async fn e2e_scheduled_first_post_lands_on_t_plus_fire_bias() {
     let h = Harness::real_tcp(Opts { preflight_lead_ms: Some(1500), ..fast() }).await;
     h.start();
     let key = h.add_campaign(1);
@@ -161,7 +161,8 @@ async fn e2e_scheduled_first_post_lands_on_t_within_a_few_ms() {
     for p in &posts {
         let d = p - t;
         eprintln!("REAL-TIME first POST landed at T{d:+} ms");
-        assert!((0..=60).contains(&d), "第一次 POST 應在 T 時刻（允許 0~60ms 網路與排程延遲），差 {d} ms");
+        // 安全偏移：第一次 POST 在 T + FIRE_BIAS_MS（500ms）送出，絕不會比 T 早
+        assert!((FIRE_BIAS_MS..=FIRE_BIAS_MS + 60).contains(&d), "第一次 POST 應在 T+{FIRE_BIAS_MS}ms（允許 0~60ms 網路與排程延遲），差 {d} ms");
     }
     // 預檢在 T−1.5s（測試把 90 秒縮短成 1.5 秒）
     let gets: Vec<i64> = h.fake.requests().iter().filter(|r| r.req.method == "GET" && r.req.path.ends_with(&key)).map(|r| r.at_ms).collect();
