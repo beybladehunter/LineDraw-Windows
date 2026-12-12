@@ -7,7 +7,8 @@ use linedraw_core::http::{HttpClient, ReqwestClient};
 use linedraw_core::model::*;
 use linedraw_core::protocol::Urls;
 use linedraw_core::testing::{CollectingSink, FakeLauncher, FakeLine, FakeLineHttp, FakeServer, RecordingNotifier};
-use linedraw_platform::{FileKeyBox, RecordingSleepGuard, SecretBox, SleepGuard};
+// FileKeyBox 只存在於非 Windows；用 default_secret_box 讓兩個平台都能編譯（Windows 上走真實 DPAPI）
+use linedraw_platform::{default_secret_box, RecordingSleepGuard, SecretBox, SleepGuard};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -103,7 +104,7 @@ impl Harness {
 
     #[allow(clippy::too_many_arguments)]
     fn make_core(cfg: &CoreConfig, clock: &Arc<dyn Clock>, http: &Arc<dyn HttpClient>, dir: &std::path::Path, sink: &Arc<CollectingSink>, notifier: &Arc<RecordingNotifier>, launcher: &Arc<FakeLauncher>, guard: &Arc<RecordingSleepGuard>) -> (Core, ()) {
-        let secret: Arc<dyn SecretBox> = Arc::new(FileKeyBox::open_or_create(&dir.join("keys")).unwrap());
+        let secret: Arc<dyn SecretBox> = default_secret_box(&dir.join("keys")).unwrap();
         let sg: Arc<dyn SleepGuard> = guard.clone();
         let core = Core::new(
             cfg.clone(),
