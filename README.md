@@ -49,7 +49,7 @@ npm --prefix ui run build         # 前端打包 → ui/dist
 ```
 
 - `ui/` 也能在一般瀏覽器開（`npm --prefix ui run dev`），沒有 Tauri 時自動切到內建的假資料。
-- 安裝檔由 `.github/workflows/windows-build.yml`（`windows-latest`）產生；這個 workflow 目前**只寫好，從未執行**。
+- 安裝檔由 `.github/workflows/windows-build.yml`（`windows-latest`）產生；2026-12-12 已在 GitHub 上執行成功：產出 NSIS 安裝檔（`.exe`）與 MSI，放在該次執行的 artifact `LineDraw-windows-installers`（保存 90 天）。**安裝檔沒有程式碼簽章**，Windows SmartScreen 會顯示警告。CI 只跑測試與打包，不會啟動程式。
 
 ### 結構
 
@@ -69,10 +69,11 @@ npm --prefix ui run build         # 前端打包 → ui/dist
 - 核心與平台層測試 90 項全過：假時鐘與記憶體內假 LINE、真實 HTTP 對本機假伺服器、協定／活動編號／來源解析。
 - 4 筆測試短網址真實解析出正確活動編號；Funbox 真實抓取並解析成功；陀螺獵人 API 結構正確（它只回傳尚未結束的活動，沒有進行中活動時為空是正常的）。
 - `tauri dev`（真實 Tauri 視窗與 WKWebView 登入視窗，搭配本機假 LINE）：同步、登入、503 重試、授權即將到期、到期暫停、重新登入後接續、中籤都走過，截圖在 `docs/validation/`。
+- **GitHub Actions（`windows-latest`，真實 Windows）**：核心測試 89 項全過，其中測試用的加密保存走的是**真實 DPAPI**；Tauri 桌面殼在 Windows 上編譯成功並打包出安裝檔。（第一次執行曾因測試輔助程式引用了非 Windows 專屬的型別而無法編譯，已修正。）
 - 實測發現並修正：空 body 的 POST 若不帶 `Content-Length: 0`，LINE 前面的 Akamai 會回 411，正式環境將完全無法抽選。
 
 **未驗證（只有你能在 Windows 上做）**
 - WebView2 的登入視窗、導覽攔截、每帳號資料夾隔離。
-- DPAPI 加密、阻止睡眠、系統通知、系統匣與關閉行為（目前只通過 Windows 目標的型別檢查）。
-- 打包 workflow 與安裝檔。
+- 阻止睡眠、系統通知、系統匣與關閉縮到系統匣、單一執行個體（只通過編譯，沒有實際執行過）。
+- 安裝檔的實際安裝與啟動（CI 只測試與打包，沒有啟動程式）。
 - **真實 LINE 登入與真實抽選**：請照 [`docs/validation/MANUAL_ACCEPTANCE.md`](docs/validation/MANUAL_ACCEPTANCE.md)，先做 A 區（模擬模式），再做 B 區（真實 LINE，用你自己的測試活動）。

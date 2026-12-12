@@ -107,15 +107,15 @@ IPC 指令（全部是 `Core` 方法的薄包裝，錯誤序列化為 `{error:{c
 
 | Windows 專屬 | 實作 | 在這台 macOS 上的狀態 |
 |---|---|---|
-| 加密保存 | DPAPI `CryptProtectData`／`CryptUnprotectData`（`linedraw-platform/src/windows_impl.rs`） | 只做了型別檢查（`cargo check --target x86_64-pc-windows-msvc -p linedraw-platform -p linedraw-core` 通過），**未在真實 Windows 執行** |
-| 阻止睡眠 | `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)`，由專用執行緒設定與放開（該旗標是每執行緒的） | 同上 |
+| 加密保存 | DPAPI `CryptProtectData`／`CryptUnprotectData`（`linedraw-platform/src/windows_impl.rs`） | 2026-12-12 起，核心測試在 GitHub Actions 的真實 Windows 上通過，測試用的加密保存走真實 DPAPI（89 項全過）；**尚未在使用者的 Windows 實機驗證** |
+| 阻止睡眠 | `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)`，由專用執行緒設定與放開（該旗標是每執行緒的） | 只通過編譯（CI），**未實際執行** |
 | 每帳號獨立 WebView2 資料夾 | `WebviewWindowBuilder::data_directory(profiles/<帳號 id>)` | **未驗證**。macOS 預覽改用 `profile_identifier`（已實際登入兩個假帳號驗證導覽攔截，但那是 WKWebView，不是 WebView2） |
 | WebView2 導覽攔截 | `on_navigation`（WebView2 `NavigationStarting`；伺服器轉址也會觸發） | **未驗證**（macOS 的 WKWebView 已驗證） |
 | toast | `tauri-plugin-notification`（Windows 開發版未安裝時會以其他身分顯示） | 只驗證了編譯；macOS 通知中心未實測 |
 | 系統匣、關閉視窗縮到系統匣、單一執行個體 | Tauri 內建 tray、`CloseRequested` 攔截、`tauri-plugin-single-instance` | 只驗證了編譯與啟動 |
-| 安裝檔 | `.github/workflows/windows-build.yml`（windows-latest；NSIS＋MSI） | **只寫好，沒有執行** |
+| 安裝檔 | `.github/workflows/windows-build.yml`（windows-latest；NSIS＋MSI） | 2026-12-12 在 GitHub Actions 執行成功並產出安裝檔；沒有程式碼簽章；CI 沒有啟動程式 |
 
-`cargo check -p linedraw-app --target x86_64-pc-windows-msvc` 在 macOS 上做不到（`tauri-winres` 需要 Windows 的資源編譯器），所以殼本身沒有 Windows 型別檢查。
+`cargo check -p linedraw-app --target x86_64-pc-windows-msvc` 在 macOS 上做不到（`tauri-winres` 需要 Windows 的資源編譯器）；殼本身在 GitHub Actions 的 Windows 上已編譯成功（`tauri build`）。
 
 ### 模擬模式與開發驗證
 
