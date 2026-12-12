@@ -68,6 +68,7 @@ impl Inner {
             start_ms: d.start_ms,
             end_ms: d.end_ms,
             source: source.to_string(),
+            note: None,
             my_status: Inner::best_status(&by),
             status_by_account: by,
             key,
@@ -85,11 +86,12 @@ impl Inner {
                 key: c.key.clone(),
                 title: c.title.clone(),
                 city: None,
-                store: None,
+                store: c.store.clone(),
                 product: None,
                 start_ms: None,
                 end_ms: None,
                 source: SOURCE_CUSTOM.into(),
+                note: c.note.clone(),
                 my_status: Inner::best_status(&by),
                 status_by_account: by,
             });
@@ -158,7 +160,7 @@ impl Inner {
         {
             let mut st = self.state.lock().unwrap();
             if !st.custom.iter().any(|c| c.key == key) {
-                st.custom.insert(0, CustomCampaign { key: key.to_string(), title: default_title(key), created_ms: self.now() });
+                st.custom.insert(0, CustomCampaign { key: key.to_string(), title: default_title(key), created_ms: self.now(), store: None, note: None, label: None });
                 self.save_custom(&st);
             }
         }
@@ -167,15 +169,27 @@ impl Inner {
         self.campaigns_view(&st).into_iter().find(|c| c.key == key).expect("custom campaign present")
     }
 
-    /// 預檢取得活動標題後，補上自訂活動的名稱
+    /// 預檢取得活動標題後，補上自訂活動的名稱。
+    /// 預設名稱（「自訂活動 xxxx…」）直接換成真實標題；有固定名稱的（測試活動「測試抽選 NN」）改成「測試抽選 NN・真實標題」，不丟掉辨識度。
     pub(crate) fn update_custom_title(&self, key: &str, title: &str) {
+        if title.is_empty() {
+            return;
+        }
         let mut changed = false;
         {
             let mut st = self.state.lock().unwrap();
             if let Some(c) = st.custom.iter_mut().find(|c| c.key == key) {
-                if c.title == default_title(key) && !title.is_empty() && c.title != title {
-                    c.title = title.to_string();
-                    changed = true;
+                let new_title = match &c.label {
+                    Some(label) if c.title == *label => Some(format!("{label}・{title}")),
+                    Some(_) => None,
+                    None if c.title == default_title(key) => Some(title.to_string()),
+                    None => None,
+                };
+                if let Some(t) = new_title {
+                    if t != c.title {
+                        c.title = t;
+                        changed = true;
+                    }
                 }
             }
             if changed {

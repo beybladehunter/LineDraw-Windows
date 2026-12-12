@@ -172,6 +172,7 @@ pub fn run() {
             commands::set_source,
             commands::refresh_catalog,
             commands::add_custom_campaign,
+            commands::remove_custom_campaign,
             commands::arm_job,
             commands::cancel_job,
             commands::get_settings,

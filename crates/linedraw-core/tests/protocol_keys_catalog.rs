@@ -202,6 +202,20 @@ async fn real_lin_ee_short_links_resolve_to_known_keys() {
     }
 }
 
+/// 內建的 10 個測試活動：短網址對應的活動編號必須和程式內建的一致（真實 `lin.ee` 轉址查詢，只有 GET）
+#[tokio::test]
+async fn real_lin_ee_resolves_all_ten_builtin_test_campaigns() {
+    if offline() {
+        return;
+    }
+    let http: Arc<dyn HttpClient> = Arc::new(ReqwestClient::new());
+    for (short, key) in linedraw_core::testcampaigns::TEST_CAMPAIGNS {
+        let got = resolve_input(&http, short, &hosts()).await.unwrap_or_else(|e| panic!("{short}: {e}"));
+        assert_eq!(got, key, "{short}");
+    }
+    eprintln!("real lin.ee: 10/10 built-in test campaigns match");
+}
+
 // ── 清單來源 ──────────────────────────────────────────────────────────────────────
 
 fn gunzip(path: &str) -> String {

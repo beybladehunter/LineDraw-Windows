@@ -51,6 +51,9 @@ pub struct Campaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_ms: Option<i64>,
     pub source: String,
+    /// 備註（例如測試活動的原始短網址）；一般活動沒有
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub note: Option<String>,
     /// 各帳號結果中「最好」的一個：won > review > lost > pending。沒有任何紀錄時為 null。
     pub my_status: Option<MyStatus>,
     /// 【契約外的附加欄位】accountId -> 該帳號的結果

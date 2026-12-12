@@ -74,6 +74,11 @@ pub async fn add_custom_campaign(c: State<'_, AppCore>, url_or_key: String) -> R
 }
 
 #[tauri::command]
+pub async fn remove_custom_campaign(c: State<'_, AppCore>, key: String) -> R<()> {
+    Ok(c.0.remove_custom_campaign(&key)?)
+}
+
+#[tauri::command]
 pub async fn arm_job(c: State<'_, AppCore>, campaign_key: String, account_ids: Vec<String>, mode: JobMode, fire_at_ms: Option<i64>) -> R<Vec<Job>> {
     Ok(c.0.arm_job(ArmRequest { campaign_key, account_ids, mode, fire_at_ms }).await?)
 }

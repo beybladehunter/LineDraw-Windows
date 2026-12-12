@@ -34,11 +34,13 @@ pub struct Opts {
     pub retry_interval_override: Option<Duration>,
     pub write_logs: bool,
     pub preflight_lead_ms: Option<i64>,
+    /// 預設關閉：其他測試不想被 10 個測試活動干擾。要測預設活動時設 true。
+    pub seed_tests: bool,
 }
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { request_timeout: Duration::from_secs(15), retry_interval_override: None, write_logs: false, preflight_lead_ms: None }
+        Opts { request_timeout: Duration::from_secs(15), retry_interval_override: None, write_logs: false, preflight_lead_ms: None, seed_tests: false }
     }
 }
 
@@ -91,6 +93,7 @@ impl Harness {
         cfg.urls = urls;
         cfg.request_timeout = o.request_timeout;
         cfg.retry_interval_override = o.retry_interval_override;
+        cfg.seed_test_campaigns = o.seed_tests;
         if let Some(p) = o.preflight_lead_ms {
             cfg.preflight_lead_ms = p;
         }

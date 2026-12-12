@@ -50,6 +50,8 @@ pub struct CoreConfig {
     pub fire_bias_ms: i64,
     pub ticker_interval: Duration,
     pub resolve_concurrency: usize,
+    /// 第一次啟動／升級時加入 10 個測試活動（見 `testcampaigns`）。測試用 harness 可關閉。
+    pub seed_test_campaigns: bool,
 }
 
 impl CoreConfig {
@@ -66,6 +68,7 @@ impl CoreConfig {
             fire_bias_ms: FIRE_BIAS_MS,
             ticker_interval: Duration::from_secs(1),
             resolve_concurrency: 6,
+            seed_test_campaigns: true,
         }
     }
 }
@@ -160,6 +163,15 @@ pub(crate) struct CustomCampaign {
     pub key: String,
     pub title: String,
     pub created_ms: i64,
+    /// 店家欄（測試活動為「測試活動」）
+    #[serde(default)]
+    pub store: Option<String>,
+    /// 備註（測試活動為原始短網址）
+    #[serde(default)]
+    pub note: Option<String>,
+    /// 辨識用的固定名稱（測試活動為「測試抽選 NN」）。查到真實標題後，標題會變成「<固定名稱>・<真實標題>」。
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -208,6 +220,7 @@ pub(crate) struct Files {
     pub jobs: JsonFile,
     pub records: JsonFile,
     pub custom: JsonFile,
+    pub flags: JsonFile,
     pub resolve: JsonFile,
     pub catalog_funbox: JsonFile,
     pub catalog_bh: JsonFile,
@@ -288,10 +301,12 @@ impl Core {
             jobs: JsonFile::new(d, "jobs.json"),
             records: JsonFile::new(d, "records.json"),
             custom: JsonFile::new(d, "custom-campaigns.json"),
+            flags: JsonFile::new(d, "flags.json"),
             resolve: JsonFile::new(d, "link-cache.json"),
             catalog_funbox: JsonFile::new(d, "catalog-funbox.json"),
             catalog_bh: JsonFile::new(d, "catalog-beybladehunter.json"),
         };
+        let clock_now = deps.clock.now_ms();
         let settings: Settings = files.settings.load().unwrap_or_default();
         let (epoch, _rx) = watch::channel(0u64);
 
@@ -320,7 +335,7 @@ impl Core {
             accounts,
             jobs: jobs.into_iter().map(|rec| JobEntry { rec, cancel: CancellationToken::new() }).collect(),
             catalogs,
-            custom: files.custom.load().unwrap_or_default(),
+            custom: Self::load_custom_with_test_campaigns(&files, cfg.seed_test_campaigns, clock_now),
             records: files.records.load().unwrap_or_default(),
             resolve_cache: files.resolve.load().unwrap_or_default(),
             resolve_failed_at: HashMap::new(),
@@ -350,6 +365,36 @@ impl Core {
             resolving: tokio::sync::Mutex::new(()),
         });
         Ok(Core { inner })
+    }
+
+    /// 讀取自訂活動；第一次（旗標尚未記錄）把 10 個測試活動補進去並記下旗標。
+    /// 同編號已存在就跳過（不重複、不覆蓋標題）；使用者之後刪掉不會再加回來。
+    fn load_custom_with_test_campaigns(files: &Files, enabled: bool, now: i64) -> Vec<CustomCampaign> {
+        let mut custom: Vec<CustomCampaign> = files.custom.load().unwrap_or_default();
+        if !enabled {
+            return custom;
+        }
+        let mut flags: crate::testcampaigns::Flags = files.flags.load().unwrap_or_default();
+        if flags.test_campaigns_seeded == 0 {
+            for (i, (url, key)) in crate::testcampaigns::TEST_CAMPAIGNS.iter().enumerate() {
+                if custom.iter().any(|c| c.key == *key) {
+                    continue;
+                }
+                let label = crate::testcampaigns::label(i + 1);
+                custom.push(CustomCampaign {
+                    key: (*key).to_string(),
+                    title: label.clone(),
+                    created_ms: now,
+                    store: Some(crate::testcampaigns::STORE.to_string()),
+                    note: Some((*url).to_string()),
+                    label: Some(label),
+                });
+            }
+            flags.test_campaigns_seeded = 1;
+            let _ = files.custom.save_durable(&custom);
+            let _ = files.flags.save_durable(&flags);
+        }
+        custom
     }
 
     /// 啟動背景工作：計時器（授權到期追蹤）與持久化任務的恢復。
@@ -412,6 +457,21 @@ impl Core {
 
     pub fn set_settings(&self, partial: serde_json::Value) -> CoreResult<Settings> {
         self.inner.set_settings(partial)
+    }
+
+    /// 移除一筆自訂活動（含測試活動）。移除後不會再自動加回來。已經建立的任務與抽選紀錄不受影響。
+    pub fn remove_custom_campaign(&self, key: &str) -> CoreResult<()> {
+        {
+            let mut st = self.inner.state.lock().unwrap();
+            let before = st.custom.len();
+            st.custom.retain(|c| c.key != key);
+            if st.custom.len() == before {
+                return Err(CoreError::new("campaign_not_found", "找不到這筆自訂活動（只能移除貼上新增的活動與測試活動）"));
+            }
+            self.inner.save_custom(&st);
+        }
+        self.inner.emit_catalog();
+        Ok(())
     }
 
     pub fn set_source(&self, source_id: &str) -> CoreResult<()> {

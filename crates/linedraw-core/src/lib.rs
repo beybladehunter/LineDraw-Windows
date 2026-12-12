@@ -15,6 +15,7 @@ pub mod logbuf;
 pub mod model;
 pub mod protocol;
 pub mod store;
+pub mod testcampaigns;
 pub mod testing;
 
 pub use crate::core::{ArmRequest, Core, CoreConfig, CoreDeps, LoginLauncher, LoginWindowRequest};
